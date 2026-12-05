@@ -1,0 +1,1066 @@
+// KeepService: everything the MCP tools and the CLI can do with one account.
+//
+// Every write follows one rule (the server keeps the last write, no conflicts):
+//   lock → incremental sync → build the change on the NEWEST copy, only the
+//   requested fields → write → incremental sync again → compare with what was
+//   asked → journal (for undo) → save the encrypted cache.
+// Differences between what was asked and what Keep kept come back as warnings,
+// so the model is never told "done" when Google silently ignored a change.
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  COLORS,
+  deleteForeverPatch,
+  newItem,
+  newLabel,
+  newTopLevel,
+  orderItems,
+  patch,
+  planSortValues,
+  topNoteSortValue,
+  type NoteView,
+  type Placement,
+  type RawLabel,
+  type RawNode,
+  type SyncEngine,
+} from '../protocol/index.ts';
+import { sizedMediaLink, type MediaSize } from '../protocol/api.ts';
+import { EPOCH, isSet, keepTime } from '../protocol/time.ts';
+import type { Policy } from '../safety/policy.ts';
+import type { Journal, JournalEntry } from '../store/journal.ts';
+import { fold } from '../store/search.ts';
+import type { SnapshotStore } from '../store/snapshot.ts';
+import { UserError, needsSignIn } from './errors.ts';
+import { runSearch, type SearchParams } from './query.ts';
+import { candidate, resolveItem, resolveNote } from './resolve.ts';
+import { applyTextChange, type TextChange } from './text.ts';
+import { ViewCache } from './views.ts';
+
+export interface MediaClient {
+  mediaLink(noteServerId: string, blobServerId: string, drawingId?: string): Promise<string>;
+  download(link: string, maxBytes?: number): Promise<{ bytes: Buffer; contentType: string }>;
+}
+
+export interface KeepServiceDeps {
+  email: string;
+  engine: SyncEngine;
+  policy: Policy;
+  media?: MediaClient | undefined;
+  snapshot?: SnapshotStore | undefined;
+  journal?: Journal | undefined;
+  now?: () => number;
+}
+
+export interface MutationResult {
+  journalId: string | undefined;
+  summary: string;
+  notes: NoteView[];
+  warnings: string[];
+  details?: Record<string, unknown> | undefined;
+}
+
+export interface NewItemInput {
+  text: string;
+  checked?: boolean | undefined;
+  indent?: boolean | undefined;
+}
+
+export interface CreateInput {
+  kind: 'note' | 'list';
+  title?: string | undefined;
+  text?: string | undefined;
+  items?: NewItemInput[] | undefined;
+  labels?: string[] | undefined;
+  createMissingLabels?: boolean | undefined;
+  color?: string | undefined;
+  pinned?: boolean | undefined;
+  archived?: boolean | undefined;
+  idempotencyKey?: string | undefined;
+}
+
+export interface UpdateInput {
+  /** Convert: "list" turns each line into an item, "note" joins the items as lines. */
+  kind?: 'note' | 'list' | undefined;
+  title?: string | undefined;
+  text?: TextChange | undefined;
+  color?: string | undefined;
+  pinned?: boolean | undefined;
+  archived?: boolean | undefined;
+  trashed?: boolean | undefined;
+  labels?: { add?: string[] | undefined; remove?: string[] | undefined; set?: string[] | undefined } | undefined;
+  createMissingLabels?: boolean | undefined;
+}
+
+export type ItemPlacementInput = 'top' | 'bottom' | { after: string } | { before: string };
+
+export interface ItemOp {
+  item: string;
+  text?: string | undefined;
+  checked?: boolean | undefined;
+  indent?: 'indent' | 'unindent' | undefined;
+  move?: ItemPlacementInput | undefined;
+  /** Move the item (with its nested items) to another checklist. `move` then places it there. */
+  toList?: string | undefined;
+}
+
+interface Plan {
+  summary: string;
+  nodes: RawNode[];
+  labels?: RawLabel[] | undefined;
+  created: string[];
+  notes: string[];
+  verify?: (() => string[]) | undefined;
+  details?: Record<string, unknown> | undefined;
+}
+
+const MAX_LABELS = 50;
+const MAX_LABEL_LENGTH = 50;
+const IDEMPOTENCY_TTL_MS = 3600_000;
+const textHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+
+export class KeepService {
+  readonly email: string;
+  readonly policy: Policy;
+  readonly views: ViewCache;
+  readonly engine: SyncEngine;
+  readonly #media: MediaClient | undefined;
+  readonly #snapshot: SnapshotStore | undefined;
+  readonly #journal: Journal | undefined;
+  readonly #now: () => number;
+  readonly #createdByServer = new Set<string>();
+  readonly #seen = new Map<string, string>();
+  readonly #idempotency = new Map<string, { noteId: string; at: number }>();
+  #saveTimer: NodeJS.Timeout | undefined;
+  #lastError: string | undefined;
+  #needsSignIn = false;
+
+  constructor(deps: KeepServiceDeps) {
+    this.email = deps.email;
+    this.engine = deps.engine;
+    this.policy = deps.policy;
+    this.#media = deps.media;
+    this.#snapshot = deps.snapshot;
+    this.#journal = deps.journal;
+    this.#now = deps.now ?? Date.now;
+    this.views = new ViewCache(deps.email);
+  }
+
+  /** Load the encrypted cache (if any) and the journal's created ids. No network. */
+  async init(): Promise<void> {
+    const cached = await this.#snapshot?.load();
+    if (cached) this.engine.state = cached;
+    this.views.rebuild(this.engine.state);
+    for (const e of (await this.#journal?.entries()) ?? []) for (const id of e.created) this.#createdByServer.add(id);
+  }
+
+  // ------------------------------------------------------------------ reads
+
+  get lastSyncAt(): number | undefined {
+    return this.engine.state.lastSyncAt;
+  }
+
+  get lastError(): string | undefined {
+    return this.#lastError;
+  }
+
+  /** The last sync failed because Google no longer accepts the saved sign-in. */
+  get needsSignIn(): boolean {
+    return this.#needsSignIn;
+  }
+
+  /** Syncs now, to tell whether Google Keep answers and still accepts the saved sign-in. */
+  async checkAccess(): Promise<{ ok: true } | { ok: false; needsSignIn: boolean; message: string }> {
+    await this.refresh(true).catch(() => {}); // the failure is recorded below
+    return this.#lastError === undefined ? { ok: true } : { ok: false, needsSignIn: this.#needsSignIn, message: this.#lastError };
+  }
+
+  /** Incremental sync when the cache is older than the freshness window (or when forced). */
+  async refresh(force = false): Promise<void> {
+    const last = this.engine.state.lastSyncAt;
+    if (!force && last && this.#now() - last < this.policy.opts.freshSeconds * 1000) return;
+    try {
+      await this.engine.exclusive(async () => {
+        const delta = await this.engine.syncUnlocked();
+        this.views.update(this.engine.state, delta);
+      });
+      this.#lastError = undefined;
+      this.#needsSignIn = false;
+      this.#scheduleSave();
+    } catch (err) {
+      this.#lastError = err instanceof Error ? err.message : String(err);
+      this.#needsSignIn = needsSignIn(err);
+      if (!this.engine.state.lastSyncAt) throw err; // nothing cached to fall back on
+    }
+  }
+
+  /** Views the model may see. */
+  visible(): NoteView[] {
+    return [...this.views.views.values()].filter((v) => !this.policy.isHidden(v));
+  }
+
+  isUntrusted(v: NoteView): boolean {
+    return this.policy.isUntrusted(v, this.email);
+  }
+
+  resolve(ref: string): NoteView {
+    return resolveNote(ref, this.visible());
+  }
+
+  /** Remember what text the model has seen, to guard `replace`. */
+  markSeen(views: NoteView[]): void {
+    for (const v of views) this.#seen.set(v.id, textHash(v.kind === 'list' ? v.items.map((i) => `${i.checked}${i.text}`).join('\n') : v.text));
+  }
+
+  search(params: SearchParams): NoteView[] {
+    return runSearch(this.visible(), this.views.index, params);
+  }
+
+  overview() {
+    const all = this.visible();
+    const active = all.filter((v) => !v.trashed);
+    const labelCounts = new Map<string, number>();
+    for (const v of active) for (const l of v.labels) labelCounts.set(l, (labelCounts.get(l) ?? 0) + 1);
+    for (const l of this.engine.state.labels.values()) if (!labelCounts.has(l.name)) labelCounts.set(l.name, 0);
+    const colors = new Map<string, number>();
+    for (const v of active) if (v.color !== 'DEFAULT') colors.set(v.color, (colors.get(v.color) ?? 0) + 1);
+    const byUpdated = [...active].sort((a, b) => Date.parse(b.updatedAt ?? '0') - Date.parse(a.updatedAt ?? '0'));
+    return {
+      account: this.email,
+      lastSyncAt: this.engine.state.lastSyncAt ? new Date(this.engine.state.lastSyncAt).toISOString() : undefined,
+      syncError: this.#lastError,
+      totals: {
+        notes: active.filter((v) => v.kind === 'note' && !v.archived).length,
+        lists: active.filter((v) => v.kind === 'list' && !v.archived).length,
+        archived: active.filter((v) => v.archived).length,
+        trashed: all.filter((v) => v.trashed).length,
+        pinned: active.filter((v) => v.pinned).length,
+        withReminders: active.filter((v) => v.reminder).length,
+        sharedWithMe: active.filter((v) => !v.ownedByMe).length,
+        withAttachments: active.filter((v) => v.attachments.length).length,
+      },
+      labels: [...labelCounts].map(([name, notes]) => ({ name, notes })).sort((a, b) => b.notes - a.notes || a.name.localeCompare(b.name)),
+      colors: [...colors].map(([color, notes]) => ({ color, notes })).sort((a, b) => b.notes - a.notes),
+      pinned: byUpdated.filter((v) => v.pinned && !v.archived).slice(0, 10),
+      recent: byUpdated.slice(0, 5),
+    };
+  }
+
+  /** Download an attachment (image, drawing snapshot or audio). */
+  /** An attachment's bytes. Images and drawings come resized by Google unless size is "original". */
+  async attachment(ref: string, attachmentId: string | undefined, size: MediaSize = 'standard', maxBytes = 10 * 1024 * 1024) {
+    if (!this.#media) throw new UserError('unsupported', 'Attachments are not available in this mode.');
+    const view = this.resolve(ref);
+    const att = attachmentId ? view.attachments.find((a) => a.id === attachmentId) : view.attachments[0];
+    if (!att) throw new UserError('not_found', attachmentId ? `Attachment ${attachmentId} is not in this note.` : 'This note has no attachments.', { attachments: view.attachments });
+    const note = this.engine.get(view.id);
+    const blob = this.engine.get(att.id);
+    if (!note?.serverId || !blob?.serverId) throw new UserError('not_found', 'The attachment is not uploaded yet.');
+    const link = await this.#media.mediaLink(note.serverId, blob.serverId, blob.blob?.drawingInfo?.drawingId);
+    const sized = sizedMediaLink(link, att.type, size);
+    if (sized !== link) {
+      try {
+        return { view, attachment: att, ...(await this.#media.download(sized, maxBytes)), resized: true };
+      } catch {
+        // Google would not resize this one: send the original.
+      }
+    }
+    return { view, attachment: att, ...(await this.#media.download(link, maxBytes)), resized: false };
+  }
+
+  // ----------------------------------------------------------------- writes
+
+  #writable(ref: string): NoteView {
+    const view = this.resolve(ref);
+    const block = this.policy.writeBlock(view, (id) => this.#createdByServer.has(id));
+    if (block) throw new UserError(this.policy.opts.readOnly ? 'read_only' : 'protected', block);
+    return view;
+  }
+
+  #requireConfirm(needed: boolean, confirmed: boolean | undefined, preview: Record<string, unknown>, message: string) {
+    if (needed && !confirmed) throw new UserError('confirm_required', message, { preview });
+  }
+
+  #raw(id: string): RawNode {
+    const node = this.engine.get(id);
+    if (!node) throw new UserError('not_found', `Note ${id} is no longer in Keep.`);
+    return node;
+  }
+
+  #items(noteId: string): RawNode[] {
+    return orderItems(this.engine.children(noteId).filter((c) => c.type === 'LIST_ITEM'));
+  }
+
+  #labelIds(names: string[], createMissing: boolean | undefined, newLabels: RawLabel[]): string[] {
+    const byName = new Map<string, RawLabel>();
+    for (const l of [...this.engine.state.labels.values(), ...newLabels]) byName.set(fold(l.name), l);
+    const missing: string[] = [];
+    const ids: string[] = [];
+    for (const name of names) {
+      const label = byName.get(fold(name.trim()));
+      if (label) ids.push(label.mainId);
+      else missing.push(name.trim());
+    }
+    if (missing.length && !createMissing)
+      throw new UserError('not_found', `Unknown label${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}. Set create_missing_labels: true to create them.`, {
+        existingLabels: [...this.engine.state.labels.values()].map((l) => l.name),
+      });
+    for (const name of missing) {
+      this.#validateLabelName(name, [...this.engine.state.labels.values(), ...newLabels]);
+      const label = newLabel(name);
+      newLabels.push(label);
+      byName.set(fold(name), label);
+      ids.push(label.mainId);
+    }
+    return [...new Set(ids)];
+  }
+
+  #validateLabelName(name: string, existing: RawLabel[]) {
+    if (!name.trim()) throw new UserError('invalid', 'Label names cannot be empty.');
+    if (name.length > MAX_LABEL_LENGTH) throw new UserError('invalid', `Label names are limited to ${MAX_LABEL_LENGTH} characters.`);
+    if (existing.some((l) => fold(l.name) === fold(name))) throw new UserError('invalid', `A label named "${name}" already exists.`);
+    if (existing.length + 1 > MAX_LABELS) throw new UserError('limit', `Keep allows at most ${MAX_LABELS} labels.`);
+  }
+
+  /** The write pipeline. See the comment at the top of this file. */
+  async #mutate(tool: string, build: () => Plan): Promise<MutationResult> {
+    if (this.policy.opts.readOnly) throw new UserError('read_only', 'SuperKeep is running in read-only mode.');
+    return this.engine.exclusive(async () => {
+      const fresh = await this.engine.syncUnlocked();
+      this.views.update(this.engine.state, fresh);
+      const plan = build();
+      if (!plan.nodes.length && !plan.labels) {
+        return { journalId: undefined, summary: `Nothing to change: ${plan.summary}`, notes: plan.notes.map((id) => this.views.get(id)).filter((v): v is NoteView => !!v), warnings: [], details: plan.details };
+      }
+      const before = plan.nodes.map((n) => this.engine.get(n.id)).filter((n): n is RawNode => !!n).map((n) => structuredClone(n));
+      const labelsBefore = plan.labels ? [...this.engine.state.labels.values()].map((l) => structuredClone(l)) : undefined;
+
+      try {
+        const outcome = await this.engine.writeUnlocked(plan.nodes, plan.labels);
+        this.views.update(this.engine.state, outcome.delta);
+        if (outcome.failed.length) {
+          throw new UserError('not_saved', `Keep did not save the change (${outcome.failed.map((f) => f.status).join(', ')}).`, { results: outcome.failed });
+        }
+        const reread = await this.engine.syncUnlocked();
+        this.views.update(this.engine.state, reread);
+      } catch (err) {
+        if (err instanceof UserError) throw err;
+        // The request may have reached Google even though the answer did not
+        // come back. Look before answering, so a retry never duplicates.
+        const reason = err instanceof Error ? err.message : String(err);
+        try {
+          const delta = await this.engine.syncUnlocked();
+          this.views.update(this.engine.state, delta);
+        } catch {
+          throw new UserError('not_saved', `Could not confirm whether Keep saved the change (${reason}). Check the note with keep_get before trying again.`);
+        }
+        if (!this.#landed(plan)) throw new UserError('not_saved', `Keep did not save the change (${reason}). Nothing changed; it is safe to try again.`);
+      }
+      const warnings = plan.verify?.() ?? [];
+
+      const entry: JournalEntry = {
+        id: newEntryId(),
+        at: new Date(this.#now()).toISOString(),
+        tool,
+        summary: plan.summary,
+        noteIds: plan.notes,
+        before,
+        created: plan.created,
+        labelsBefore,
+      };
+      for (const id of plan.created) this.#createdByServer.add(id);
+      await this.#journal?.append(entry);
+      this.#scheduleSave();
+      const notes = plan.notes.map((id) => this.views.get(id)).filter((v): v is NoteView => !!v);
+      this.markSeen(notes);
+      return { journalId: this.#journal ? entry.id : undefined, summary: plan.summary, notes, warnings, details: plan.details };
+    });
+  }
+
+  /** True when the server already holds every node and label of the plan as written. */
+  #landed(plan: Plan): boolean {
+    const FIELDS = ['title', 'text', 'checked', 'color', 'isPinned', 'isArchived', 'sortValue', 'superListItemId'] as const;
+    for (const n of plan.nodes) {
+      const s = this.engine.get(n.id);
+      if (isSet(n.timestamps?.deleted)) {
+        if (s && !isSet(s.timestamps?.deleted)) return false;
+        continue;
+      }
+      if (!s) return false;
+      for (const k of FIELDS) if (k in n && JSON.stringify(n[k] ?? null) !== JSON.stringify(s[k] ?? null)) return false;
+      if (isSet(n.timestamps?.trashed) !== isSet(s.timestamps?.trashed)) return false;
+      if (n.labelIds) {
+        const active = (ids: RawNode['labelIds']) => (ids ?? []).filter((l) => !isSet(l.deleted)).map((l) => l.labelId).sort().join();
+        if (active(n.labelIds) !== active(s.labelIds)) return false;
+      }
+    }
+    if (plan.labels) {
+      const names = (ls: Iterable<RawLabel>) => [...ls].filter((l) => !isSet(l.timestamps?.deleted)).map((l) => `${l.mainId}=${l.name}`).sort().join();
+      if (names(plan.labels) !== names(this.engine.state.labels.values())) return false;
+    }
+    return true;
+  }
+
+  async create(input: CreateInput): Promise<MutationResult> {
+    if (input.idempotencyKey) {
+      const hit = this.#idempotency.get(input.idempotencyKey);
+      if (hit && this.#now() - hit.at < IDEMPOTENCY_TTL_MS) {
+        const v = this.views.get(hit.noteId);
+        if (v) return { journalId: undefined, summary: 'Already created (same idempotency_key).', notes: [v], warnings: [] };
+      }
+    }
+    if (input.color) checkColor(input.color);
+    const key = input.idempotencyKey;
+    const result = await this.#mutate('keep_create', () => {
+      // After the fresh sync: a create whose answer was lost may be on the server already.
+      const pending = key ? this.#idempotency.get(key) : undefined;
+      if (pending && this.#now() - pending.at < IDEMPOTENCY_TTL_MS && this.views.get(pending.noteId))
+        return { summary: 'already created (same idempotency_key)', nodes: [], created: [], notes: [pending.noteId] };
+      const newLabels: RawLabel[] = [];
+      const labelIds = input.labels?.length ? this.#labelIds(input.labels, input.createMissingLabels, newLabels) : [];
+      const top = newTopLevel(input.kind === 'list' ? 'LIST' : 'NOTE', {
+        title: input.title ?? '',
+        sortValue: topNoteSortValue(this.engine.topLevel()),
+        color: input.color?.toUpperCase(),
+        labelIds,
+        pinned: input.pinned,
+        archived: input.archived,
+      });
+      const nodes: RawNode[] = [top];
+      const warnings: string[] = [];
+      if (input.kind === 'list') {
+        const items = input.items ?? (input.text ? input.text.split('\n').filter((l) => l.trim()).map((text) => ({ text })) : []);
+        nodes.push(...buildItems(top, items, planSortValues([], items.length, { at: 'bottom' }).values, undefined, warnings));
+      } else {
+        if (input.items?.length) throw new UserError('invalid', 'Text notes take `text`; use kind: "list" for items.');
+        nodes.push(newItem(top, input.text ?? '', { sortValue: String(1n << 20n) }));
+      }
+      const wanted = { title: top.title ?? '', items: nodes.filter((n) => n.type === 'LIST_ITEM').map((n) => ({ text: n.text, checked: n.checked })) };
+      if (key) this.#idempotency.set(key, { noteId: top.id, at: this.#now() });
+      return {
+        summary: `Created ${input.kind} "${top.title || '(untitled)'}"`,
+        nodes,
+        labels: newLabels.length ? [...this.engine.state.labels.values(), ...newLabels] : undefined,
+        created: nodes.map((n) => n.id),
+        notes: [top.id],
+        verify: () => [...warnings, ...this.#verifyCreated(top.id, wanted)],
+      };
+    });
+    return result;
+  }
+
+  #verifyCreated(id: string, wanted: { title: string; items: { text: string | undefined; checked: boolean | undefined }[] }): string[] {
+    const v = this.views.get(id);
+    if (!v) return ['Keep accepted the note but it does not appear after syncing again. Check keep_search in a moment.'];
+    const out: string[] = [];
+    if (v.title !== wanted.title) out.push(`Keep stored the title as "${v.title}".`);
+    if (v.kind === 'list') {
+      for (const w of wanted.items) {
+        const got = v.items.find((i) => i.text === w.text);
+        if (got && !!w.checked !== got.checked) out.push(`Keep stored "${w.text}" as ${got.checked ? 'checked' : 'unchecked'}.`);
+      }
+    }
+    return out;
+  }
+
+  async update(refs: string[], input: UpdateInput, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+    if (!refs.length) throw new UserError('invalid', 'Give at least one note.');
+    if (refs.length > this.policy.opts.maxBatch) throw new UserError('limit', `At most ${this.policy.opts.maxBatch} notes per call.`);
+    if (input.color) checkColor(input.color);
+    if (input.text && refs.length > 1 && input.text.mode !== 'append' && input.text.mode !== 'prepend')
+      throw new UserError('invalid', 'Text replace and edit work on one note at a time.');
+    return this.#mutate('keep_update', () => {
+      const views = refs.map((r) => this.#writable(r));
+      this.#requireConfirm(
+        views.length > this.policy.opts.confirm.notes,
+        opts.confirmed,
+        { notes: views.map(candidate), changes: describeUpdate(input) },
+        `This changes ${views.length} notes. Confirm to continue.`,
+      );
+      const nodes: RawNode[] = [];
+      const created: string[] = [];
+      const newLabels: RawLabel[] = [];
+      const expected = new Map<string, Partial<NoteView>>();
+      for (const view of views) {
+        const raw = this.#raw(view.id);
+        const changes: Partial<RawNode> = {};
+        const want: Partial<NoteView> = {};
+        if (input.title !== undefined) (changes.title = input.title), (want.title = input.title);
+        if (input.color) (changes.color = input.color.toUpperCase()), (want.color = input.color.toUpperCase());
+        if (input.pinned !== undefined) (changes.isPinned = input.pinned), (want.pinned = input.pinned);
+        if (input.archived !== undefined) (changes.isArchived = input.archived), (want.archived = input.archived);
+        if (input.trashed !== undefined) {
+          changes.timestamps = { ...raw.timestamps, trashed: input.trashed ? keepTime() : EPOCH };
+          want.trashed = input.trashed;
+        }
+        if (input.labels) {
+          const current = (raw.labelIds ?? []).filter((l) => !isSet(l.deleted)).map((l) => l.labelId);
+          let next = input.labels.set ? this.#labelIds(input.labels.set, input.createMissingLabels, newLabels) : current;
+          if (input.labels.add?.length) next = [...new Set([...next, ...this.#labelIds(input.labels.add, input.createMissingLabels, newLabels)])];
+          if (input.labels.remove?.length) {
+            const names = new Set(input.labels.remove.map((n) => fold(n.trim())));
+            const drop = new Set([...this.engine.state.labels.values()].filter((l) => names.has(fold(l.name))).map((l) => l.mainId));
+            next = next.filter((id) => !drop.has(id));
+          }
+          changes.labelIds = next.map((labelId) => ({ labelId, deleted: EPOCH }));
+          want.labelIds = next;
+        }
+        const children: RawNode[] = [];
+        if (input.kind && input.kind !== view.kind) {
+          if (input.text) throw new UserError('invalid', 'Convert and edit the text in two separate calls.');
+          if (view.attachments.length)
+            throw new UserError('unsupported', `"${view.title || 'This note'}" has attachments, which Keep may drop when converting. Convert it in the Keep app instead.`);
+          const converted = this.#convert(raw, input.kind);
+          changes.type = input.kind === 'list' ? 'LIST' : 'NOTE';
+          children.push(...converted.nodes);
+          created.push(...converted.created);
+          want.kind = input.kind;
+          if (converted.text !== undefined) want.text = converted.text;
+        }
+        const userEdited = input.title !== undefined || input.text !== undefined || changes.type !== undefined;
+        if (Object.keys(changes).length) nodes.push(patch(raw, changes, { userEdited }));
+        nodes.push(...children);
+        if (input.text) {
+          if (view.kind === 'list') throw new UserError('invalid', `"${view.title || 'This note'}" is a list: use keep_add_items or keep_update_items.`);
+          if (input.text.mode === 'replace' && view.text) {
+            const seen = this.#seen.get(view.id);
+            if (seen !== textHash(view.text))
+              throw new UserError('conflict', seen ? 'The note changed since you last read it. Here is the current text; decide again.' : 'Read the note with keep_get before replacing all of its text.', {
+                currentText: view.text,
+                id: view.id,
+              });
+          }
+          const next = applyTextChange(view.text, input.text);
+          want.text = next;
+          const body = this.#items(view.id)[0];
+          if (body) nodes.push(patch(body, { text: next }));
+          else {
+            const item = newItem(raw, next, { sortValue: String(1n << 20n) });
+            nodes.push(item);
+            created.push(item.id);
+          }
+          if (!Object.keys(changes).length) nodes.push(patch(raw, {}, { userEdited: true }));
+        }
+        expected.set(view.id, want);
+      }
+      return {
+        summary: `Updated ${views.length === 1 ? `"${views[0]!.title || '(untitled)'}"` : `${views.length} notes`}: ${describeUpdate(input)}`,
+        nodes,
+        labels: newLabels.length ? [...this.engine.state.labels.values(), ...newLabels] : undefined,
+        created,
+        notes: views.map((v) => v.id),
+        verify: () => this.#verifyFields(expected),
+      };
+    });
+  }
+
+  /**
+   * Children for a text ↔ checklist conversion (checked against the real Keep):
+   * when the type changes Keep drops the old children, so every old item is
+   * deleted and the new ones are created; reusing an old node makes Keep
+   * answer SUCCESS and keep nothing.
+   */
+  #convert(top: RawNode, target: 'note' | 'list'): { nodes: RawNode[]; created: string[]; text?: string } {
+    const items = this.#items(top.id);
+    const deleted = items.map((i) => patch(i, { timestamps: { ...i.timestamps, deleted: keepTime() } }));
+    if (target === 'list') {
+      const lines = items
+        .map((i) => i.text ?? '')
+        .join('\n')
+        .split('\n')
+        .map(parseChecklistLine)
+        .filter((l) => l.text);
+      const values = planSortValues([], lines.length, { at: 'bottom' }).values;
+      const fresh = lines.map((l, k) => newItem(top, l.text, { sortValue: values[k]!, checked: l.checked }));
+      return { nodes: [...deleted, ...fresh], created: fresh.map((n) => n.id) };
+    }
+    const text = items.map((i) => i.text ?? '').join('\n');
+    const body = newItem(top, text, { sortValue: String(1n << 20n) });
+    return { nodes: [...deleted, body], created: [body.id], text };
+  }
+
+  #verifyFields(expected: Map<string, Partial<NoteView>>): string[] {
+    const out: string[] = [];
+    for (const [id, want] of expected) {
+      const v = this.views.get(id);
+      if (!v) {
+        out.push(`Note ${id} is no longer visible after the change.`);
+        continue;
+      }
+      for (const [k, value] of Object.entries(want)) {
+        const got = (v as unknown as Record<string, unknown>)[k];
+        if (JSON.stringify(got) !== JSON.stringify(value)) out.push(`"${v.title || id}": Keep kept ${k} = ${JSON.stringify(got)} instead of ${JSON.stringify(value)}.`);
+      }
+    }
+    return out;
+  }
+
+  async addItems(ref: string, items: NewItemInput[], opts: { placement?: ItemPlacementInput; dedupe?: boolean } = {}): Promise<MutationResult> {
+    if (!items.length) throw new UserError('invalid', 'Give at least one item.');
+    return this.#mutate('keep_add_items', () => {
+      const view = this.#writable(ref);
+      if (view.kind !== 'list') throw new UserError('invalid', `"${view.title || 'This note'}" is a text note: use keep_update with text.mode "append".`);
+      const raw = this.#raw(view.id);
+      const existing = this.#items(view.id);
+      const nodes: RawNode[] = [];
+      const skipped: string[] = [];
+      const reopened: string[] = [];
+      let toAdd = items;
+      if (opts.dedupe ?? true) {
+        const byText = new Map(existing.map((i) => [fold(i.text ?? '').trim(), i]));
+        toAdd = [];
+        for (const item of items) {
+          const match = byText.get(fold(item.text).trim());
+          if (!match) toAdd.push(item);
+          else if (match.checked && !item.checked) {
+            nodes.push(patch(match, { checked: false }));
+            reopened.push(item.text);
+          } else skipped.push(item.text);
+        }
+      }
+      const warnings: string[] = [];
+      if (toAdd.length) {
+        const placement = this.#placement(opts.placement ?? 'bottom', view, existing);
+        const plan = planSortValues(existing, toAdd.length, placement.sort);
+        for (const [id, sortValue] of plan.renumbered) nodes.push(patch(existing.find((e) => e.id === id)!, { sortValue }));
+        nodes.push(...buildItems(raw, toAdd, plan.values, placement.parentForIndent, warnings));
+      }
+      const added = toAdd.map((i) => i.text);
+      return {
+        summary: `Added ${added.length} item${added.length === 1 ? '' : 's'} to "${view.title || '(untitled)'}"${reopened.length ? `, unchecked ${reopened.length} already there` : ''}${skipped.length ? `, skipped ${skipped.length} duplicate${skipped.length === 1 ? '' : 's'}` : ''}`,
+        nodes,
+        created: nodes.filter((n) => !this.engine.get(n.id)).map((n) => n.id),
+        notes: [view.id],
+        details: { added, reopened, skipped },
+        verify: () => warnings,
+      };
+    });
+  }
+
+  /** Placement for new or moved items. Items placed "after X" go after X's children. */
+  #placement(input: ItemPlacementInput, view: NoteView, displayed: RawNode[]): { sort: Placement; parentForIndent: string | undefined } {
+    if (input === 'top') return { sort: { at: 'top' }, parentForIndent: undefined };
+    if (input === 'bottom') {
+      const lastTop = [...displayed].reverse().find((i) => !i.superListItemId);
+      return { sort: { at: 'bottom' }, parentForIndent: lastTop?.id };
+    }
+    const anchorRef = 'after' in input ? input.after : input.before;
+    const anchor = resolveItem(anchorRef, view);
+    const anchorRaw = displayed.find((i) => i.id === anchor.id)!;
+    if ('before' in input) return { sort: { at: 'before', itemId: anchor.id }, parentForIndent: undefined };
+    const familyRoot = anchorRaw.superListItemId ?? anchor.id;
+    const family = displayed.filter((i) => i.id === familyRoot || i.superListItemId === familyRoot);
+    const last = anchorRaw.superListItemId ? anchor.id : family[family.length - 1]!.id;
+    return { sort: { at: 'after', itemId: last }, parentForIndent: familyRoot };
+  }
+
+  async updateItems(ref: string, ops: ItemOp[], bulk: { checkAll?: boolean; uncheckAll?: boolean } = {}, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+    if (!ops.length && !bulk.checkAll && !bulk.uncheckAll) throw new UserError('invalid', 'Nothing to change.');
+    return this.#mutate('keep_update_items', () => {
+      const view = this.#writable(ref);
+      if (view.kind !== 'list') throw new UserError('invalid', `"${view.title || 'This note'}" is a text note, not a list.`);
+      const displayed = this.#items(view.id);
+      const byId = new Map(displayed.map((i) => [i.id, i]));
+      const childrenOf = (id: string) => displayed.filter((i) => i.superListItemId === id);
+      const changes = new Map<string, Partial<RawNode>>();
+      const set = (id: string, c: Partial<RawNode>) => changes.set(id, { ...changes.get(id), ...c });
+      let checkedCount = 0;
+      const outgoing: { op: ItemOp; raw: RawNode }[] = [];
+
+      if (bulk.checkAll || bulk.uncheckAll) for (const i of displayed) set(i.id, { checked: !!bulk.checkAll });
+      for (const op of ops) {
+        const item = resolveItem(op.item, view);
+        const raw = byId.get(item.id)!;
+        if (op.toList) {
+          outgoing.push({ op, raw });
+          continue;
+        }
+        if (op.text !== undefined) set(item.id, { text: op.text });
+        if (op.checked !== undefined) {
+          checkedCount++;
+          set(item.id, { checked: op.checked });
+          // Keep's rule: a parent stays checked only with all children checked in the same write.
+          if (op.checked) for (const c of childrenOf(item.id)) set(c.id, { checked: true });
+          else if (raw.superListItemId) set(raw.superListItemId, { checked: false });
+        }
+        if (op.indent === 'indent') {
+          if (childrenOf(item.id).length) throw new UserError('invalid', `"${item.text}" has indented items under it; Keep allows one level only.`);
+          const index = displayed.findIndex((i) => i.id === item.id);
+          const above = displayed.slice(0, index).reverse().find((i) => !i.superListItemId && i.id !== item.id);
+          if (!above) throw new UserError('invalid', 'The first item of a list cannot be indented.');
+          set(item.id, { superListItemId: above.id });
+        } else if (op.indent === 'unindent') set(item.id, { superListItemId: null });
+        if (op.move) {
+          const block = [raw, ...childrenOf(item.id)];
+          const rest = displayed.filter((i) => !block.includes(i));
+          const placement = this.#placement(op.move, { ...view, items: view.items.filter((i) => !block.some((b) => b.id === i.id)) }, rest);
+          const plan = planSortValues(rest, block.length, placement.sort);
+          plan.values.forEach((sortValue, k) => set(block[k]!.id, { sortValue }));
+          for (const [id, sortValue] of plan.renumbered) set(id, { sortValue });
+        }
+      }
+      if (bulk.checkAll || bulk.uncheckAll) checkedCount = displayed.length;
+
+      // Moving to another checklist: the items (with their nested items) are
+      // deleted here and created there, keeping text, checked state and nesting.
+      const extra: RawNode[] = [];
+      const created: string[] = [];
+      const moved: string[] = [];
+      let target: NoteView | undefined;
+      if (outgoing.length) {
+        target = this.#writable(outgoing[0]!.op.toList!);
+        for (const o of outgoing) if (this.resolve(o.op.toList!).id !== target.id) throw new UserError('invalid', 'Move items to one list per call.');
+        if (target.id === view.id) throw new UserError('invalid', 'That is the same list: use move to reorder items.');
+        if (target.kind !== 'list') throw new UserError('invalid', `"${target.title || 'The target'}" is a text note, not a list.`);
+        const targetRaw = this.#raw(target.id);
+        let targetItems = this.#items(target.id);
+        const targetPatches = new Map<string, string>();
+        const done = new Set<string>();
+        for (const { op, raw } of outgoing) {
+          const block = [raw, ...(raw.superListItemId ? [] : childrenOf(raw.id))].filter((b) => !done.has(b.id));
+          if (!block.length) continue;
+          const placement = this.#placement(op.move ?? 'bottom', target, targetItems);
+          const plan = planSortValues(targetItems, block.length, placement.sort);
+          for (const [id, sortValue] of plan.renumbered) targetPatches.set(id, sortValue);
+          targetItems = targetItems.map((t) => (plan.renumbered.has(t.id) ? { ...t, sortValue: plan.renumbered.get(t.id)! } : t));
+          let parentId: string | null = null;
+          block.forEach((b, k) => {
+            const first = k === 0;
+            const node = newItem(targetRaw, first && op.text !== undefined ? op.text : (b.text ?? ''), {
+              sortValue: plan.values[k]!,
+              checked: first && op.checked !== undefined ? op.checked : b.checked,
+              superListItemId: first ? null : parentId,
+            });
+            if (first) parentId = node.id;
+            extra.push(node);
+            created.push(node.id);
+            moved.push(node.text ?? '');
+            targetItems = orderItems([...targetItems, node]);
+            set(b.id, { timestamps: { ...b.timestamps, deleted: keepTime() } });
+            done.add(b.id);
+          });
+        }
+        for (const [id, sortValue] of targetPatches) extra.push(patch(this.#raw(id), { sortValue }));
+      }
+      this.#requireConfirm(checkedCount > this.policy.opts.confirm.itemsChecked, opts.confirmed, { note: candidate(view), items: checkedCount }, `This checks or unchecks ${checkedCount} items. Confirm to continue.`);
+
+      const nodes: RawNode[] = [];
+      for (const [id, c] of changes) {
+        const raw = byId.get(id)!;
+        const effective = Object.entries(c).some(([k, v]) => JSON.stringify(raw[k]) !== JSON.stringify(v));
+        if (effective) nodes.push(patch(raw, c));
+      }
+      nodes.push(...extra);
+      const wanted = new Map([...changes].filter(([, c]) => !c.timestamps).map(([id, c]) => [id, c]));
+      const changedHere = nodes.length - extra.length - moved.length;
+      return {
+        summary: [
+          changedHere > 0 || !moved.length ? `Updated ${changedHere} item${changedHere === 1 ? '' : 's'} in "${view.title || '(untitled)'}"` : '',
+          moved.length ? `moved ${moved.length} item${moved.length === 1 ? '' : 's'} to "${target!.title || '(untitled)'}"` : '',
+        ]
+          .filter(Boolean)
+          .join('; '),
+        nodes,
+        created,
+        notes: target ? [view.id, target.id] : [view.id],
+        verify: () => {
+          const now = this.views.get(view.id);
+          const out: string[] = [];
+          if (target) {
+            const there = this.views.get(target.id)?.items.map((i) => i.text) ?? [];
+            for (const t of moved) if (!there.includes(t)) out.push(`"${t}" did not arrive in "${target.title || '(untitled)'}".`);
+          }
+          for (const [id, c] of wanted) {
+            const got = now?.items.find((i) => i.id === id);
+            if (!got) continue;
+            if (c.checked !== undefined && got.checked !== c.checked) out.push(`Keep kept "${got.text}" ${got.checked ? 'checked' : 'unchecked'}.`);
+            if (c.text !== undefined && got.text !== c.text) out.push(`Keep kept the text "${got.text}".`);
+          }
+          return out;
+        },
+      };
+    });
+  }
+
+  async removeItems(ref: string, which: { items?: string[]; checked?: boolean }, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+    return this.#mutate('keep_remove_items', () => {
+      const view = this.#writable(ref);
+      if (view.kind !== 'list') throw new UserError('invalid', `"${view.title || 'This note'}" is a text note, not a list.`);
+      const displayed = this.#items(view.id);
+      const ids = new Set<string>();
+      for (const r of which.items ?? []) ids.add(resolveItem(r, view).id);
+      if (which.checked) for (const i of view.items) if (i.checked) ids.add(i.id);
+      if (!ids.size) throw new UserError('not_found', 'No items to remove.');
+      const removed = view.items.filter((i) => ids.has(i.id)).map((i) => i.text);
+      this.#requireConfirm(ids.size > this.policy.opts.confirm.itemsRemoved, opts.confirmed, { note: candidate(view), items: removed }, `This removes ${ids.size} items. Confirm to continue.`);
+      const nodes: RawNode[] = [];
+      for (const item of displayed) {
+        if (ids.has(item.id)) nodes.push(patch(item, { timestamps: { ...item.timestamps, deleted: keepTime() } }));
+        else if (item.superListItemId && ids.has(item.superListItemId)) nodes.push(patch(item, { superListItemId: null }));
+      }
+      return {
+        summary: `Removed ${ids.size} item${ids.size === 1 ? '' : 's'} from "${view.title || '(untitled)'}"`,
+        nodes,
+        created: [],
+        notes: [view.id],
+        details: { removed },
+      };
+    });
+  }
+
+  labels(): { id: string; name: string; notes: number }[] {
+    const counts = new Map<string, number>();
+    for (const v of this.visible()) if (!v.trashed) for (const id of v.labelIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return [...this.engine.state.labels.values()].map((l) => ({ id: l.mainId, name: l.name, notes: counts.get(l.mainId) ?? 0 })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async manageLabels(input: { create?: string[]; rename?: { from: string; to: string }[] }): Promise<MutationResult> {
+    return this.#mutate('keep_manage_labels', () => {
+      const current = [...this.engine.state.labels.values()].map((l) => structuredClone(l));
+      const created: string[] = [];
+      const renamed: string[] = [];
+      for (const r of input.rename ?? []) {
+        const label = current.find((l) => fold(l.name) === fold(r.from));
+        if (!label) throw new UserError('not_found', `No label named "${r.from}".`, { existingLabels: current.map((l) => l.name) });
+        if (this.policy.isPolicyLabel(label.name)) throw new UserError('protected', `"${label.name}" is used by SuperKeep's privacy settings and cannot be renamed here.`);
+        if (fold(r.to) !== fold(r.from) && current.some((l) => fold(l.name) === fold(r.to))) throw new UserError('invalid', `A label named "${r.to}" already exists. Use keep_delete_label with merge_into to merge.`);
+        if (!r.to.trim() || r.to.length > MAX_LABEL_LENGTH) throw new UserError('invalid', `Label names must be 1–${MAX_LABEL_LENGTH} characters.`);
+        label.name = r.to.trim();
+        label.timestamps = { ...label.timestamps, updated: keepTime() };
+        renamed.push(`${r.from} → ${label.name}`);
+      }
+      for (const name of input.create ?? []) {
+        if (current.some((l) => fold(l.name) === fold(name))) continue;
+        this.#validateLabelName(name, current);
+        const label = newLabel(name.trim());
+        current.push(label);
+        created.push(label.name);
+      }
+      const changed = created.length + renamed.length;
+      return {
+        summary: changed ? [created.length ? `created ${created.join(', ')}` : '', renamed.length ? `renamed ${renamed.join(', ')}` : ''].filter(Boolean).join('; ') : 'labels already as requested',
+        nodes: [],
+        labels: changed ? current : undefined,
+        created: [],
+        notes: [],
+        details: { created, renamed },
+      };
+    });
+  }
+
+  async deleteLabel(name: string, opts: { mergeInto?: string; confirmed?: boolean } = {}): Promise<MutationResult> {
+    return this.#mutate('keep_delete_label', () => {
+      const label = [...this.engine.state.labels.values()].find((l) => fold(l.name) === fold(name));
+      if (!label) throw new UserError('not_found', `No label named "${name}".`, { existingLabels: [...this.engine.state.labels.values()].map((l) => l.name) });
+      if (this.policy.isPolicyLabel(label.name)) throw new UserError('protected', `"${label.name}" is used by SuperKeep's privacy settings and cannot be deleted here.`);
+      const using = [...this.views.views.values()].filter((v) => v.labelIds.includes(label.mainId));
+      const target = opts.mergeInto ? [...this.engine.state.labels.values()].find((l) => fold(l.name) === fold(opts.mergeInto!)) : undefined;
+      if (opts.mergeInto && !target) throw new UserError('not_found', `No label named "${opts.mergeInto}" to merge into.`);
+      if (target?.mainId === label.mainId) throw new UserError('invalid', 'Cannot merge a label into itself.');
+      this.#requireConfirm(using.length > 0, opts.confirmed, { label: label.name, notes: using.length, mergeInto: target?.name }, `"${label.name}" is on ${using.length} notes. Confirm to ${target ? `move them to "${target.name}" and ` : ''}delete it.`);
+      const nodes: RawNode[] = [];
+      if (target) {
+        for (const v of using) {
+          const block = this.policy.writeBlock(v, (id) => this.#createdByServer.has(id));
+          if (block) throw new UserError('protected', `Cannot merge: "${v.title || v.id}" ${block}`);
+          const raw = this.#raw(v.id);
+          const ids = [...new Set([...v.labelIds.filter((id) => id !== label.mainId), target.mainId])];
+          nodes.push(patch(raw, { labelIds: ids.map((labelId) => ({ labelId, deleted: EPOCH })) }));
+        }
+      }
+      const labels = [...this.engine.state.labels.values()].map((l) => (l.mainId === label.mainId ? { ...l, timestamps: { ...l.timestamps, deleted: keepTime(), updated: keepTime() } } : l));
+      return {
+        summary: `Deleted label "${label.name}"${target ? ` after moving ${using.length} notes to "${target.name}"` : ''}`,
+        nodes,
+        labels,
+        created: [],
+        notes: using.map((v) => v.id),
+      };
+    });
+  }
+
+  async deleteForever(refs: string[], opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+    return this.#mutate('keep_delete_permanently', () => {
+      const views = refs.map((r) => this.#writable(r));
+      this.#requireConfirm(true, opts.confirmed, { notes: views.map(candidate) }, `This deletes ${views.length} note${views.length === 1 ? '' : 's'} forever. It cannot be undone, not even with keep_undo.`);
+      return {
+        summary: `Deleted forever ${views.map((v) => `"${v.title || '(untitled)'}"`).join(', ')}`,
+        nodes: views.map((v) => deleteForeverPatch(this.#raw(v.id))),
+        created: [],
+        notes: [],
+      };
+    });
+  }
+
+  async emptyTrash(opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+    return this.#mutate('keep_empty_trash', () => {
+      const trashed = this.visible().filter((v) => v.trashed);
+      if (!trashed.length) return { summary: 'the trash is already empty', nodes: [], created: [], notes: [] };
+      const blocked = trashed.filter((v) => this.policy.writeBlock(v, (id) => this.#createdByServer.has(id)));
+      const target = trashed.filter((v) => !blocked.includes(v));
+      this.#requireConfirm(true, opts.confirmed, { notes: target.map(candidate), skippedProtected: blocked.length }, `This deletes ${target.length} notes in the trash forever.`);
+      return {
+        summary: `Emptied the trash (${target.length} notes)${blocked.length ? `; kept ${blocked.length} protected` : ''}`,
+        nodes: target.map((v) => deleteForeverPatch(this.#raw(v.id))),
+        created: [],
+        notes: [],
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------- history
+
+  async history(limit = 20) {
+    const entries = (await this.#journal?.entries()) ?? [];
+    return entries
+      .slice(-limit)
+      .reverse()
+      .map((e) => ({ id: e.id, at: e.at, tool: e.tool, summary: e.summary, notes: e.noteIds, undone: !!e.undone, undoOf: e.undoOf }));
+  }
+
+  /** Undo one journal entry (default: the latest that is not undone and is not itself an undo). */
+  async undo(id?: string): Promise<MutationResult> {
+    if (!this.#journal) throw new UserError('unsupported', 'Undo needs the journal, which is off.');
+    const entries = await this.#journal.entries();
+    const entry = id ? entries.find((e) => e.id === id) : [...entries].reverse().find((e) => !e.undone && !e.undoOf);
+    if (!entry) throw new UserError('not_found', id ? `No journal entry ${id} (entries are kept ${this.policy.opts.journalDays} days).` : 'There is nothing to undo.');
+    if (entry.undone) throw new UserError('invalid', `Entry ${entry.id} was already undone.`);
+    if (entry.tool === 'keep_delete_permanently' || entry.tool === 'keep_empty_trash') throw new UserError('unsupported', 'Notes deleted forever cannot be restored.');
+    const result = await this.#mutate('keep_undo', () => {
+      const nodes: RawNode[] = [];
+      const warnings: string[] = [];
+      const created: string[] = [];
+      // Removed items come back with new ids; nesting follows them through this map.
+      const remap = new Map<string, string>();
+      const recreated: { item: RawNode; superId: string | null | undefined }[] = [];
+      for (const before of entry.before) {
+        const current = this.engine.get(before.id);
+        if (current) {
+          nodes.push(patch(current, restorableFields(before)));
+          continue;
+        }
+        const parent = before.parentId ? this.engine.get(before.parentId) : undefined;
+        if (before.type === 'LIST_ITEM' && parent) {
+          const item = newItem(parent, before.text ?? '', { sortValue: before.sortValue ?? '0', checked: before.checked, superListItemId: null });
+          remap.set(before.id, item.id);
+          recreated.push({ item, superId: before.superListItemId });
+          nodes.push(item);
+          created.push(item.id);
+        } else warnings.push(`Could not restore "${before.title ?? before.text ?? before.id}": it no longer exists.`);
+      }
+      for (const { item, superId } of recreated) {
+        if (!superId) continue;
+        const kept = this.engine.get(superId) && !entry.created.includes(superId) ? superId : undefined;
+        item.superListItemId = remap.get(superId) ?? kept ?? null;
+      }
+      for (const createdId of entry.created) {
+        const current = this.engine.get(createdId);
+        if (!current) continue;
+        if (current.parentId === 'root') nodes.push(patch(current, { timestamps: { ...current.timestamps, trashed: keepTime() } }));
+        else if (!entry.created.includes(current.parentId ?? '')) nodes.push(patch(current, { timestamps: { ...current.timestamps, deleted: keepTime() } }));
+      }
+      let labels: RawLabel[] | undefined;
+      if (entry.labelsBefore) {
+        const before = new Map(entry.labelsBefore.map((l) => [l.mainId, l]));
+        labels = [];
+        for (const l of this.engine.state.labels.values()) {
+          const old = before.get(l.mainId);
+          labels.push(old ? { ...l, name: old.name, timestamps: { ...l.timestamps, updated: keepTime() } } : { ...l, timestamps: { ...l.timestamps, deleted: keepTime() } });
+          before.delete(l.mainId);
+        }
+        for (const old of before.values()) labels.push({ ...old, timestamps: { ...old.timestamps, deleted: undefined, updated: keepTime() } });
+      }
+      return {
+        summary: `Undid: ${entry.summary}`,
+        nodes,
+        labels,
+        created,
+        notes: entry.noteIds.filter((n) => this.engine.get(n)),
+        verify: () => warnings,
+      };
+    });
+    if (result.journalId) await this.#journal.markUndone(entry.id, result.journalId);
+    return result;
+  }
+
+  // ---------------------------------------------------------------- storage
+
+  #scheduleSave() {
+    if (!this.#snapshot || this.#saveTimer) return;
+    this.#saveTimer = setTimeout(() => {
+      this.#saveTimer = undefined;
+      void this.flush();
+    }, 1500);
+    this.#saveTimer.unref?.();
+  }
+
+  async flush(): Promise<void> {
+    if (this.#saveTimer) clearTimeout(this.#saveTimer);
+    this.#saveTimer = undefined;
+    await this.#snapshot?.save(this.engine.state).catch(() => {});
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+
+const newEntryId = () => randomBytes(4).toString('hex');
+
+function checkColor(color: string) {
+  if (!(COLORS as readonly string[]).includes(color.toUpperCase())) throw new UserError('invalid', `Unknown color "${color}". Use one of: ${COLORS.join(', ').toLowerCase()}.`);
+}
+
+/** "- [x] milk", "[ ] bread", "☑ eggs" → text and checked state; plain lines stay unchecked. */
+export function parseChecklistLine(line: string): { text: string; checked: boolean } {
+  const box = line.match(/^\s*(?:[-*+]\s+)?\[([ xX])\]\s*(.*)$/);
+  if (box) return { text: box[2]!.trim(), checked: box[1] !== ' ' };
+  const glyph = line.match(/^\s*([☐☑✅✔✓])\s*(.*)$/u);
+  if (glyph) return { text: glyph[2]!.trim(), checked: glyph[1] !== '☐' };
+  return { text: line.trim().replace(/^[-*+•]\s+/, ''), checked: false };
+}
+
+function describeUpdate(input: UpdateInput): string {
+  const parts: string[] = [];
+  if (input.kind) parts.push(`converted to ${input.kind === 'list' ? 'checklist' : 'text note'}`);
+  if (input.title !== undefined) parts.push('title');
+  if (input.text) parts.push(`text (${input.text.mode})`);
+  if (input.color) parts.push(`color ${input.color.toLowerCase()}`);
+  if (input.pinned !== undefined) parts.push(input.pinned ? 'pinned' : 'unpinned');
+  if (input.archived !== undefined) parts.push(input.archived ? 'archived' : 'unarchived');
+  if (input.trashed !== undefined) parts.push(input.trashed ? 'moved to trash' : 'restored from trash');
+  if (input.labels) parts.push('labels');
+  return parts.join(', ') || 'nothing';
+}
+
+/** Items for a list. `indent` attaches an item to the nearest top-level item above it. */
+function buildItems(parent: RawNode, items: NewItemInput[], sortValues: string[], parentForFirstIndent: string | undefined, warnings: string[]): RawNode[] {
+  const out: RawNode[] = [];
+  let lastTop = parentForFirstIndent;
+  items.forEach((input, k) => {
+    let superId: string | null = null;
+    if (input.indent) {
+      if (!lastTop) throw new UserError('invalid', `"${input.text}" cannot be indented: there is no item above it.`);
+      superId = lastTop;
+    }
+    const node = newItem(parent, input.text, { sortValue: sortValues[k]!, checked: input.checked, superListItemId: superId });
+    out.push(node);
+    if (!input.indent) lastTop = node.id;
+  });
+  // Keep's rule: a checked parent with an unchecked child is not kept checked.
+  for (const node of out) {
+    if (!node.checked) continue;
+    const kids = out.filter((c) => c.superListItemId === node.id);
+    if (kids.some((c) => !c.checked)) {
+      node.checked = false;
+      warnings.push(`"${node.text}" was left unchecked: Keep only keeps a parent checked when all its indented items are checked.`);
+    }
+  }
+  return out;
+}
+
+/** Fields undo puts back. Everything else stays as the server has it now. */
+function restorableFields(before: RawNode): Partial<RawNode> {
+  const out: Partial<RawNode> = {};
+  for (const key of ['type', 'title', 'text', 'checked', 'color', 'isPinned', 'isArchived', 'labelIds', 'sortValue', 'superListItemId'] as const) {
+    if (key in before) (out as Record<string, unknown>)[key] = structuredClone(before[key]);
+  }
+  out.timestamps = { trashed: before.timestamps?.trashed ?? EPOCH };
+  return out;
+}

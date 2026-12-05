@@ -1,0 +1,16 @@
+{
+  "status": 200,
+  "response": {
+    "kind": "notes#downSync",
+    "fromVersion": "AE6QCrt3KBpkS+A+ibO4bMJHeQt0AAYc+CDBGA4AZ9B3zm17OGyL3MlXJj6GW3fco20=",
+    "toVersion": "AE6QCru1gOltu/AFQwEyDGuAuNgdzXesVcJsZwdkoROK0HIsTpSALlwDaCI0kS6VSjI=",
+    "truncated": false,
+    "incremental": true,
+    "forceFullResync": false,
+    "responseHeader": {
+      "updateState": "UTD",
+      "requestId": "",
+      "experimentIds": []
+    }
+  }
+}

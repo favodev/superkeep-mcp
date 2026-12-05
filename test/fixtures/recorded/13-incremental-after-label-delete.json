@@ -1,0 +1,102 @@
+{
+  "status": 200,
+  "response": {
+    "kind": "notes#downSync",
+    "fromVersion": "AE6QCru+WyUgDBvFP9xt82uMNnv+lWxpRr68wIsSsk7WX6DnL+yuOXit5nRrmhmvYEM=",
+    "toVersion": "AE6QCrujhQZqmj9HUvVTDoNmGIOcxfY70kPgFFUtLRBJpCMqszRFBiVs1FVC9eyDgkI=",
+    "userInfo": {
+      "timestamps": {
+        "kind": "notes#timestamps",
+        "created": "2020-01-01T00:00:00.000Z"
+      },
+      "settings": {
+        "singleSettings": [
+          {
+            "type": "GLOBAL_CHECKED_LIST_ITEMS_POLICY",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "globalCheckedListItemsPolicyValue": "GRAVEYARD"
+          },
+          {
+            "type": "GLOBAL_NEW_LIST_ITEM_PLACEMENT",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "globalNewListItemPlacementValue": "BOTTOM"
+          },
+          {
+            "type": "LAYOUT_STYLE",
+            "layoutStyleValue": "GRID",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ]
+          },
+          {
+            "type": "SHARING_ENABLED",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "sharingEnabledValue": true
+          },
+          {
+            "type": "WEB_EMBEDS_ENABLED",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "webEmbedsEnabledValue": true
+          },
+          {
+            "type": "WEB_APP_THEME",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "webAppThemeValue": "DEFAULT"
+          }
+        ]
+      },
+      "contextualCoachmarksAcked": [
+        "pinning_cc",
+        "web_dark_theme_cc"
+      ],
+      "remindersMigrationData": {
+        "remindersMigrationState": "MIGRATION_SKIPPED",
+        "enteredPhase1Time": "2025-10-15T00:00:00.000000Z",
+        "enteredPhase2Time": "2025-10-15T00:00:00.000000Z",
+        "locationRemindersOnEnteringPhase1Count": "0"
+      }
+    },
+    "truncated": false,
+    "incremental": true,
+    "forceFullResync": false,
+    "responseHeader": {
+      "updateState": "UTD",
+      "requestId": "",
+      "experimentIds": []
+    }
+  }
+}

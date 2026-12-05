@@ -1,0 +1,131 @@
+{
+  "manifest_version": "0.3",
+  "name": "superkeep-mcp",
+  "display_name": "SuperKeep",
+  "version": "0.1.0",
+  "description": "Google Keep for your AI: search, read, write and organize notes, checklists and labels.",
+  "long_description": "SuperKeep connects Claude and other MCP clients to your Google Keep. Search every note (accents and typos forgiven, text inside images included), read and edit notes and checklists, organize labels, colors, pins and archive. Every change is journaled and can be undone. Risky changes ask first. Sign in once from the chat (Google's own sign-in page opens in a browser window) or with `npx superkeep-mcp login`; your token stays in the system keychain and your notes in an encrypted local copy.\n\nNot affiliated with, endorsed by or sponsored by Google. Google Keep is a trademark of Google LLC.",
+  "author": {
+    "name": "favodev",
+    "url": "https://github.com/favodev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/favodev/superkeep-mcp.git"
+  },
+  "homepage": "https://github.com/favodev/superkeep-mcp",
+  "support": "https://github.com/favodev/superkeep-mcp/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "dist/cli/main.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/cli/main.js"],
+      "env": {
+        "SUPERKEEP_ACCOUNT": "${user_config.account}",
+        "SUPERKEEP_READ_ONLY": "${user_config.read_only}",
+        "SUPERKEEP_DANGER": "${user_config.allow_permanent_delete}",
+        "SUPERKEEP_PROTECT_LABELS": "${user_config.protect_labels}",
+        "SUPERKEEP_HIDE_LABELS": "${user_config.hide_labels}",
+        "SUPERKEEP_SCOPE_LABEL": "${user_config.scope_label}",
+        "SUPERKEEP_HIDE_SHARED": "${user_config.hide_shared}",
+        "SUPERKEEP_CONFIRM_THRESHOLD": "${user_config.confirm_threshold}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "keep_login", "description": "Connect or reconnect Google Keep: opens Google's own sign-in page in a browser window" },
+    { "name": "keep_overview", "description": "Account, totals, labels, pinned and recent notes" },
+    { "name": "keep_search", "description": "Full-text search with filters, accent- and typo-tolerant" },
+    { "name": "keep_get", "description": "Full content of notes by id, link or title" },
+    { "name": "keep_get_attachment", "description": "Images, drawings and recordings with their OCR text" },
+    { "name": "keep_create", "description": "Create a note or checklist with labels, color and pin" },
+    { "name": "keep_update", "description": "Edit text precisely, rename, color, pin, archive, trash, labels" },
+    { "name": "keep_add_items", "description": "Add checklist items with position, nesting and dedupe" },
+    { "name": "keep_update_items", "description": "Check, rename, indent and move checklist items" },
+    { "name": "keep_remove_items", "description": "Remove checklist items, or every checked one" },
+    { "name": "keep_manage_labels", "description": "Create and rename labels" },
+    { "name": "keep_delete_label", "description": "Delete or merge labels" },
+    { "name": "keep_history", "description": "Changes made through SuperKeep" },
+    { "name": "keep_undo", "description": "Revert changes" },
+    { "name": "keep_delete_permanently", "description": "Delete notes forever (off unless enabled)" },
+    { "name": "keep_empty_trash", "description": "Empty the trash (off unless enabled)" }
+  ],
+  "prompts": [
+    { "name": "weekly-review", "description": "Summarize what changed in Keep recently", "arguments": ["days"], "text": "Review my Google Keep for the last ${arguments.days} days." },
+    { "name": "tidy-labels", "description": "Propose a cleaner label scheme", "text": "Propose a cleaner label scheme for my Google Keep." },
+    { "name": "extract-todos", "description": "Collect pending tasks into one checklist", "arguments": ["label"], "text": "Find the pending tasks in my Google Keep." },
+    { "name": "shopping-list", "description": "Merge shopping lists and group by aisle", "arguments": ["list"], "text": "Tidy my shopping list in Google Keep." },
+    { "name": "clean-up", "description": "Find empty notes, duplicates and old notes", "text": "Help me clean up Google Keep." }
+  ],
+  "keywords": ["google keep", "notes", "checklists", "productivity", "mcp"],
+  "license": "MIT",
+  "privacy_policies": ["https://github.com/favodev/superkeep-mcp/blob/main/PRIVACY.md", "https://policies.google.com/privacy"],
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=22.12.0"
+    }
+  },
+  "user_config": {
+    "account": {
+      "type": "string",
+      "title": "Google account",
+      "description": "Only needed when several Google accounts are signed in: the one to use.",
+      "required": false,
+      "default": ""
+    },
+    "read_only": {
+      "type": "boolean",
+      "title": "Read only",
+      "description": "The AI can search and read notes but never change them.",
+      "required": false,
+      "default": false
+    },
+    "allow_permanent_delete": {
+      "type": "boolean",
+      "title": "Allow permanent deletion",
+      "description": "Adds tools that delete notes forever and empty the trash. They always ask first.",
+      "required": false,
+      "default": false
+    },
+    "protect_labels": {
+      "type": "string",
+      "title": "Protected labels",
+      "description": "Comma-separated. Notes with these labels can be read but never changed.",
+      "required": false,
+      "default": ""
+    },
+    "hide_labels": {
+      "type": "string",
+      "title": "Hidden labels",
+      "description": "Comma-separated. Notes with these labels never reach the AI.",
+      "required": false,
+      "default": ""
+    },
+    "scope_label": {
+      "type": "string",
+      "title": "Write only to this label",
+      "description": "If set, the AI may only change notes with this label or notes it created.",
+      "required": false,
+      "default": ""
+    },
+    "hide_shared": {
+      "type": "boolean",
+      "title": "Hide notes shared with me",
+      "description": "Notes owned by other people are hidden instead of flagged as untrusted.",
+      "required": false,
+      "default": false
+    },
+    "confirm_threshold": {
+      "type": "number",
+      "title": "Ask before changing more than",
+      "description": "Notes or checklist items changed in one go before the AI must ask you.",
+      "required": false,
+      "default": 10,
+      "min": 1,
+      "max": 1000
+    }
+  }
+}

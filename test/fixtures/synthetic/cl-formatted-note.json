@@ -1,0 +1,31 @@
+{
+  "_comment": "Synthetic. The serverChanges shape (CL capability) and the op names, style keys and index rules come from real captures of 2026-12-04; the text is invented. Text: 'Bold start rest\\nHeading two' with 'Bold s' bold (1..6), the first paragraph H1 (newline at 16) and the second H2 (end at 28).",
+  "node": {
+    "kind": "notes#node",
+    "id": "1796395967179.460938.235453805",
+    "serverId": "SRV-FORMATTED-NOTE",
+    "parentId": "root",
+    "type": "NOTE",
+    "timestamps": { "kind": "notes#timestamps", "created": "2026-12-04T14:52:48.248Z", "updated": "2026-12-04T14:53:04.485Z", "trashed": "1970-01-01T00:00:00.000Z", "userEdited": "2026-12-04T14:53:04.407Z" },
+    "title": "Formato",
+    "nodeSettings": { "newListItemPlacement": "BOTTOM", "checkedListItemsPolicy": "GRAVEYARD", "graveyardState": "EXPANDED" },
+    "isArchived": false,
+    "isPinned": false,
+    "sortValue": "4908744160",
+    "annotationsGroup": { "kind": "notes#annotationsGroup" },
+    "lastModifierEmail": "test@example.com",
+    "moved": "1",
+    "serverChanges": {
+      "snapshot": {
+        "revision": "25",
+        "serializedChunks": [
+          "[[\"sct-add\",0,\"sct.mekzy0ryyyjz\",\"txt\"],[\"docs-nestedModel\",[\"text\",1,\"sct.mekzy0ryyyjz\"],{\"ibi\":1,\"s\":\"Bold start rest\\nHeading two\",\"ty\":\"is\"}],[\"docs-nestedModel\",[\"text\",1,\"sct.mekzy0ryyyjz\"],{\"st\":\"paragraph\",\"ei\":16,\"ty\":\"as\",\"si\":16,\"sm\":{\"ps_hdid\":\"h.fixture00001\",\"ps_hd\":1}}],[\"docs-nestedModel\",[\"text\",1,\"sct.mekzy0ryyyjz\"],{\"st\":\"paragraph\",\"ei\":28,\"ty\":\"as\",\"si\":28,\"sm\":{\"ps_hdid\":\"h.fixture00002\",\"ps_hd\":2}}],[\"docs-nestedModel\",[\"text\",1,\"sct.mekzy0ryyyjz\"],{\"st\":\"text\",\"ei\":6,\"ty\":\"as\",\"si\":1,\"sm\":{\"ts_bd_i\":false,\"ts_bd\":true}}]]"
+        ]
+      },
+      "clientSupportsModelFeatures": true
+    },
+    "baseNoteRevision": "25",
+    "xplatModel": true,
+    "representation": "FULL"
+  }
+}

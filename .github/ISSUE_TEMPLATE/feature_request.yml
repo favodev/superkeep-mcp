@@ -1,0 +1,21 @@
+name: Idea or feature request
+description: Something SuperKeep should do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: ask
+    attributes:
+      label: What you would like to ask the AI
+      description: Write it as you would say it in the chat, e.g. "move everything checked in my shopping list to a new note".
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens today
+      description: Does it fail, take many steps, or is it not possible at all?
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Other tools that do it well, edge cases, how often you would use it.

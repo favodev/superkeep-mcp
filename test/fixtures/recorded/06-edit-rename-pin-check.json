@@ -1,0 +1,215 @@
+{
+  "status": 200,
+  "request": {
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.557682fd899135f8",
+        "serverId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "parentId": "root",
+        "type": "LIST",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.156Z",
+          "updated": "2026-12-04T15:08:34.430000Z",
+          "trashed": "1970-01-01T00:00:00.000Z",
+          "userEdited": "2026-12-04T15:08:34.430000Z"
+        },
+        "title": "Fixture list (renamed)",
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": false,
+        "isPinned": true,
+        "color": "GREEN",
+        "sortValue": "2780616003",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup",
+          "annotations": [
+            {
+              "id": "bf6f35b5-78be-4b19-b73e-14f186017ddd",
+              "taskAssist": {
+                "suggestType": "GROCERY_ITEM"
+              }
+            },
+            {
+              "id": "cdd4c682-a30f-4e9d-ab3e-78a977599f9e",
+              "topicCategory": {
+                "category": "FOOD"
+              }
+            }
+          ]
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "1",
+        "xplatModel": true,
+        "representation": "FULL"
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.34d9f13cc61ebb9d",
+        "serverId": "1uUEbZvkGHKI4EZuUswCMUvGduIB65UXOGaKZEq9Y9TYuZV0VavNa9kSI4e1dW23GLZA",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "type": "LIST_ITEM",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "1970-01-01T00:00:00.001Z",
+          "updated": "2026-12-04T15:08:34.430000Z"
+        },
+        "text": "milk",
+        "checked": true,
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "sortValue": "30000",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      }
+    ],
+    "clientTimestamp": "2026-12-04T15:08:34.430000Z",
+    "requestHeader": {
+      "clientSessionId": "s--1796396909507--5130644552",
+      "clientPlatform": "ANDROID",
+      "clientVersion": {
+        "major": "9",
+        "minor": "9",
+        "build": "9",
+        "revision": "9"
+      },
+      "capabilities": [
+        {
+          "type": "NC"
+        },
+        {
+          "type": "PI"
+        },
+        {
+          "type": "LB"
+        },
+        {
+          "type": "AN"
+        },
+        {
+          "type": "SH"
+        },
+        {
+          "type": "DR"
+        },
+        {
+          "type": "TR"
+        },
+        {
+          "type": "IN"
+        },
+        {
+          "type": "SNB"
+        },
+        {
+          "type": "MI"
+        },
+        {
+          "type": "CO"
+        }
+      ]
+    },
+    "targetVersion": "AE6QCrskDIcObDNfEblCfo7GMbdQdq/wPglFHmhy753mvjNZxjv+5oWxjwuqTG13kbc="
+  },
+  "response": {
+    "kind": "notes#downSync",
+    "fromVersion": "AE6QCrskDIcObDNfEblCfo7GMbdQdq/wPglFHmhy753mvjNZxjv+5oWxjwuqTG13kbc=",
+    "toVersion": "AE6QCrt5y5OR0s1g5LLX9mfbZkSKu0O0Jn3dmPf8qjLNf8/BWYMN4W8iTxVDt7XOxFzR+V5sLlYUU0G+RGQJSKqt6bD9lRJ0gUTvgTSpBPryhfPdbRTkVVQSxTLS",
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.557682fd899135f8",
+        "serverId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "parentId": "root",
+        "type": "LIST",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.156Z",
+          "updated": "2026-12-04T15:08:34.825Z",
+          "trashed": "1970-01-01T00:00:00.000Z",
+          "userEdited": "2026-12-04T15:08:34.825Z"
+        },
+        "title": "Fixture list (renamed)",
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": false,
+        "isPinned": true,
+        "color": "GREEN",
+        "sortValue": "2780616003",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup",
+          "annotations": [
+            {
+              "id": "bf6f35b5-78be-4b19-b73e-14f186017ddd",
+              "taskAssist": {
+                "suggestType": "GROCERY_ITEM"
+              }
+            },
+            {
+              "id": "cdd4c682-a30f-4e9d-ab3e-78a977599f9e",
+              "topicCategory": {
+                "category": "FOOD"
+              }
+            }
+          ]
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "2",
+        "xplatModel": true,
+        "representation": "DELTA"
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.34d9f13cc61ebb9d",
+        "serverId": "1uUEbZvkGHKI4EZuUswCMUvGduIB65UXOGaKZEq9Y9TYuZV0VavNa9kSI4e1dW23GLZA",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "type": "LIST_ITEM",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "1970-01-01T00:00:00.001Z",
+          "updated": "1970-01-01T00:00:00.002Z"
+        },
+        "text": "milk",
+        "checked": true,
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "sortValue": "30000",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      }
+    ],
+    "truncated": false,
+    "incremental": true,
+    "forceFullResync": false,
+    "responseHeader": {
+      "updateState": "UTD",
+      "requestId": "",
+      "experimentIds": []
+    },
+    "writeResults": [
+      {
+        "id": "1a24199871c.557682fd899135f8",
+        "status": "SUCCESS"
+      }
+    ]
+  }
+}

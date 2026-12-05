@@ -1,0 +1,36 @@
+# Privacy
+
+SuperKeep runs on your computer. It has no server of its own, sends no telemetry and has no analytics. Your notes go from Google to your computer and from there to the AI app you connected, and nowhere else.
+
+## What SuperKeep connects to
+
+| Service | Why |
+|---|---|
+| Google sign-in (`accounts.google.com`, `android.clients.google.com`) | To sign you in and get short-lived access tokens for Keep |
+| Google Keep (`www.googleapis.com`, `keep.google.com`) | To read and change your notes |
+| Google's image servers (`*.googleusercontent.com`) | To download an image or recording when the AI asks for one |
+
+Google handles that data under [Google's privacy policy](https://policies.google.com/privacy).
+
+The AI app you connect SuperKeep to (Claude, Cursor, VS Code…) receives the notes the AI reads, under that app's own privacy policy. To keep notes away from the AI, use hidden labels (`SUPERKEEP_HIDE_LABELS`) or limit what it can change with read-only mode, protected labels or a scope label.
+
+## What SuperKeep stores on your computer
+
+| What | Where | Protection |
+|---|---|---|
+| Google token for your account | The system keychain (Windows Credential Manager, macOS Keychain, Secret Service on Linux) | Protected by your operating system |
+| A copy of your notes, so search is fast and works offline | `cache.bin` in the data folder | Encrypted (AES-256-GCM) with a key kept in the keychain |
+| A journal of the changes made through SuperKeep, so they can be undone | `journal.jsonl` in the data folder | Encrypted with the same key; entries older than 30 days are removed (`SUPERKEEP_JOURNAL_DAYS`) |
+| Which accounts are signed in (email addresses only) | `accounts.json` in the data folder | Readable only by your user |
+
+The data folder is `%LOCALAPPDATA%\superkeep` on Windows, `~/Library/Application Support/superkeep` on macOS and `~/.local/state/superkeep` on Linux (or `SUPERKEEP_HOME` if set).
+
+SuperKeep never asks for, sees or stores your Google password. You sign in on Google's own page, in a temporary browser window that SuperKeep deletes when it closes.
+
+## Deleting everything
+
+`npx superkeep-mcp logout` removes the token from the keychain and deletes the local copy and the journal. Changing your Google password also makes Google reject the token.
+
+## Contact
+
+Questions about privacy: open an issue at <https://github.com/favodev/superkeep-mcp/issues>. To report a security problem privately, see [SECURITY.md](SECURITY.md).

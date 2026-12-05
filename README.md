@@ -1,0 +1,94 @@
+<p align="center">
+  <img src="assets/banner.png" alt="SuperKeep: give any AI superpowers over your Google Keep." width="100%">
+</p>
+
+[![npm](https://img.shields.io/npm/v/superkeep-mcp)](https://www.npmjs.com/package/superkeep-mcp)
+[![CI](https://github.com/favodev/superkeep-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/favodev/superkeep-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+SuperKeep connects Claude, Codex, Cursor, VS Code and any other app that runs local MCP servers to your Google Keep. Ask in plain words and the AI searches, reads, writes and organizes your notes, checklists and labels. Every change can be undone.
+
+## What you can ask
+
+- "What's left on my shopping list?"
+- "Add milk and coffee to my shopping list." Milk is already there, so it is not added twice.
+- "I bought the bread, check it off."
+- "What did the whiteboard photo I saved say?" It reads the text inside images.
+- "Rename the label 'work' to 'Office'."
+- "Make that note red… actually, undo that."
+
+Every tool and option is in the [tool reference](docs/tools.md).
+
+## Install
+
+### Claude Desktop
+
+1. Download **`superkeep-mcp-<version>.mcpb`** from the [latest release](https://github.com/favodev/superkeep-mcp/releases/latest).
+2. In Claude Desktop, open **Settings → Extensions → Advanced settings → Install Extension…** and choose the file.
+3. In a chat, say **"connect my Google Keep"**.
+
+### Claude Code
+
+```bash
+claude mcp add --scope user superkeep -- npx -y superkeep-mcp
+```
+
+### Codex
+
+```bash
+codex mcp add superkeep -- npx -y superkeep-mcp
+```
+
+On Linux, Codex does not pass the display and the session bus to servers. Add them in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.superkeep]
+command = "npx"
+args = ["-y", "superkeep-mcp"]
+env_vars = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]
+```
+
+### Cursor and VS Code
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/link/mcp/install?name=superkeep&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInN1cGVya2VlcC1tY3AiXX0=)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_SuperKeep-0098FF?logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522superkeep%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522superkeep-mcp%2522%255D%257D)
+
+### Other MCP apps
+
+```json
+{
+  "mcpServers": {
+    "superkeep": {
+      "command": "npx",
+      "args": ["-y", "superkeep-mcp"]
+    }
+  }
+}
+```
+
+SuperKeep runs on your computer, so the app must be able to start local MCP servers; apps that only connect to servers by URL cannot use it. Outside Claude Desktop you need [Node.js](https://nodejs.org) 22.12 or newer.
+
+## Connecting your account
+
+Ask the AI to **"connect my Google Keep"**. A browser window opens on Google's own sign-in page: sign in, accept, and the window closes by itself. SuperKeep never sees your password. If your app cannot open the window, run `npx superkeep-mcp login` in a terminal.
+
+## Privacy and safety
+
+- **Your data stays yours.** The token is kept in your system keychain and your notes in an encrypted local copy. No telemetry, no server of ours. See [PRIVACY.md](PRIVACY.md).
+- **Know what the token is.** Like Google's Android apps, it is not limited to Keep, and Google offers no way to narrow it. For the strongest isolation, use a second Google account and share with it only the notes the AI should see.
+- **Mistakes can be undone.** Every change is kept for 30 days, and large changes ask you first.
+- **You decide what the AI can touch:** read-only mode, labels it can read but never change, labels it never sees. In Claude Desktop they are in the extension's settings; elsewhere, `npx superkeep-mcp --help` lists them.
+
+## Good to know
+
+SuperKeep is not affiliated with Google. It uses Keep's private sync protocol, the one the Keep Android app uses, because the official API does not work with personal accounts. Google's Terms restrict automated access, so use it knowing that. It works with personal accounts, and with Workspace accounts when the administrator allows Keep.
+
+Something not working? `npx superkeep-mcp doctor` checks every step and says what to fix. To remove everything from your computer: `npx superkeep-mcp logout`.
+
+Found a security problem? Please report it privately: [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE). Built on years of community work on Keep's protocol: [gkeepapi](https://github.com/kiwiz/gkeepapi) and [gpsoauth](https://github.com/simon-weber/gpsoauth).
+
+Google Keep is a trademark of Google LLC.

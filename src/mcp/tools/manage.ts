@@ -1,0 +1,127 @@
+// labels: keep_manage_labels, keep_delete_label. history: keep_history, keep_undo.
+// danger (off by default): keep_delete_permanently, keep_empty_trash.
+import { z } from 'zod';
+import { UserError } from '../../services/errors.ts';
+import type { MutationResult } from '../../services/keep.ts';
+import { ok } from '../results.ts';
+import { confirmToken, defineTool, mutationOut, mutationResult, noteRef, runChange, type ToolHost } from './common.ts';
+
+export function registerManageTools(host: ToolHost): void {
+  const { svc } = host;
+
+  defineTool(
+    host,
+    'keep_manage_labels',
+    'labels',
+    {
+      title: 'Create or rename labels',
+      description:
+        'Create labels and rename them (Keep allows 50 labels of up to 50 characters). Returns every label with its number of notes, so calling it with no arguments just lists them. To put labels on notes use keep_update; to delete or merge labels use keep_delete_label.',
+      input: z.object({
+        create: z.array(z.string().min(1)).max(50).optional(),
+        rename: z.array(z.object({ from: z.string().min(1), to: z.string().min(1) })).max(50).optional(),
+      }),
+      output: z.object({ status: z.string(), summary: z.string(), journal_id: z.string().optional(), labels: z.array(z.object({ name: z.string(), notes: z.number() })) }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async (args) => {
+      let summary = 'Current labels';
+      let journalId: string | undefined;
+      if (args.create?.length || args.rename?.length) {
+        const r = await svc.manageLabels({ create: args.create, rename: args.rename });
+        summary = r.summary;
+        journalId = r.journalId;
+      } else await svc.refresh();
+      return ok({ status: 'done', summary, ...(journalId ? { journal_id: journalId } : {}), labels: svc.labels().map((l) => ({ name: l.name, notes: l.notes })) });
+    },
+  );
+
+  defineTool(
+    host,
+    'keep_delete_label',
+    'labels',
+    {
+      title: 'Delete or merge a label',
+      description:
+        'Delete a label. Notes keep their content and only lose the label. With merge_into, its notes get that other label first, which merges the two. Asks the user first when notes use the label. keep_undo restores it.',
+      input: z.object({ name: z.string().min(1), merge_into: z.string().min(1).optional(), confirm_token: confirmToken }),
+      output: mutationOut,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    },
+    async (args, ctx) => runChange(host, ctx, 'keep_delete_label', args, (confirmed) => svc.deleteLabel(args.name, { mergeInto: args.merge_into, confirmed })),
+  );
+
+  defineTool(
+    host,
+    'keep_history',
+    'history',
+    {
+      title: 'Change history',
+      description: 'Changes made through SuperKeep in the last 30 days, newest first, with the ids keep_undo takes. Changes made in the Keep apps are not listed.',
+      input: z.object({ limit: z.number().int().min(1).max(100).optional().describe('Default 20') }),
+      output: z.object({
+        entries: z.array(z.object({ id: z.string(), at: z.string(), tool: z.string(), summary: z.string(), notes: z.array(z.string()), undone: z.boolean(), undoOf: z.string().optional() })),
+      }),
+      annotations: { readOnlyHint: true, idempotentHint: true },
+    },
+    async (args) => {
+      const entries = await svc.history(args.limit ?? 20);
+      return ok({ entries: entries.map(({ undoOf, ...e }) => ({ ...e, ...(undoOf ? { undoOf } : {}) })) });
+    },
+  );
+
+  defineTool(
+    host,
+    'keep_undo',
+    'history',
+    {
+      title: 'Undo changes',
+      description:
+        'Revert changes from keep_history: the latest one not yet undone by default, a given id, or the last `count`. Puts back the previous fields on the current note (edits made since in other fields survive), re-creates removed items and labels, and moves notes the change created to the trash. Notes deleted forever cannot come back.',
+      input: z.object({ id: z.string().optional(), count: z.number().int().min(1).max(10).optional().describe('Undo the last N changes (default 1)') }),
+      output: mutationOut,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    },
+    async (args) => {
+      if (args.id && args.count && args.count > 1) throw new UserError('invalid', 'Give either id or count, not both.');
+      const results: MutationResult[] = [];
+      for (let k = 0; k < (args.count ?? 1); k++) results.push(await svc.undo(k === 0 ? args.id : undefined));
+      if (results.length === 1) return mutationResult(svc, results[0]!);
+      const merged: MutationResult = {
+        journalId: results[results.length - 1]!.journalId,
+        summary: results.map((r) => r.summary).join('; '),
+        notes: [...new Map(results.flatMap((r) => r.notes).map((n) => [n.id, n])).values()],
+        warnings: results.flatMap((r) => r.warnings),
+      };
+      return mutationResult(svc, merged);
+    },
+  );
+
+  defineTool(
+    host,
+    'keep_delete_permanently',
+    'danger',
+    {
+      title: 'Delete notes forever',
+      description: 'Delete notes for good, skipping the trash. This cannot be undone, not even with keep_undo, and always asks the user first. To delete normally, use keep_update with trashed: true.',
+      input: z.object({ notes: z.array(noteRef).min(1).max(50), confirm_token: confirmToken }),
+      output: mutationOut,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    },
+    async (args, ctx) => runChange(host, ctx, 'keep_delete_permanently', args, (confirmed) => svc.deleteForever(args.notes, { confirmed })),
+  );
+
+  defineTool(
+    host,
+    'keep_empty_trash',
+    'danger',
+    {
+      title: 'Empty the trash',
+      description: 'Delete every note in the trash forever. Cannot be undone and always asks the user first. Keep also empties the trash by itself after 7 days.',
+      input: z.object({ confirm_token: confirmToken }),
+      output: mutationOut,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    },
+    async (args, ctx) => runChange(host, ctx, 'keep_empty_trash', args, (confirmed) => svc.emptyTrash({ confirmed })),
+  );
+}

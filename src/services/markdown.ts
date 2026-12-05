@@ -1,0 +1,32 @@
+// Note → Markdown, for resources and exports. Lists become task lists with
+// one level of indentation, like Keep.
+import type { NoteView } from '../protocol/model.ts';
+
+export function noteToMarkdown(v: NoteView, opts: { frontMatter?: boolean } = {}): string {
+  const lines: string[] = [];
+  if (opts.frontMatter) {
+    lines.push('---');
+    lines.push(`id: ${v.id}`);
+    if (v.labels.length) lines.push(`labels: [${v.labels.map((l) => JSON.stringify(l)).join(', ')}]`);
+    if (v.color !== 'DEFAULT') lines.push(`color: ${v.color.toLowerCase()}`);
+    if (v.pinned) lines.push('pinned: true');
+    if (v.archived) lines.push('archived: true');
+    if (v.trashed) lines.push('trashed: true');
+    if (v.createdAt) lines.push(`created: ${v.createdAt}`);
+    if (v.updatedAt) lines.push(`updated: ${v.updatedAt}`);
+    if (v.collaborators.length) lines.push(`collaborators: [${v.collaborators.map((c) => JSON.stringify(c.email)).join(', ')}]`);
+    if (v.url) lines.push(`url: ${v.url}`);
+    lines.push('---', '');
+  }
+  if (v.title) lines.push(`# ${v.title}`, '');
+  if (v.kind === 'list') {
+    for (const i of v.items) lines.push(`${'  '.repeat(i.indent)}- [${i.checked ? 'x' : ' '}] ${i.text}`);
+  } else if (v.text) {
+    lines.push(v.text);
+  }
+  for (const l of v.links) lines.push('', `[${l.title || l.url}](${l.url})`);
+  for (const a of v.attachments) {
+    lines.push('', `*${a.type} attachment*${a.ocrText ? `: ${a.ocrText.replace(/\s+/g, ' ').trim()}` : ''}`);
+  }
+  return lines.join('\n').trimEnd() + '\n';
+}

@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never paste tokens, cookies or the contents of your notes.** Replace them with placeholders, and replace your email with `you@example.com`.
+        Security problems go through private reporting instead: https://github.com/favodev/superkeep-mcp/security/advisories/new
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you asked the AI (or ran), what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `npx superkeep-mcp doctor`
+      description: It checks each step and prints no secrets. Replace your email in it.
+      render: text
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options:
+        - Claude Desktop (.mcpb)
+        - Claude Desktop (config file)
+        - Claude Code
+        - Cursor
+        - VS Code
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: SuperKeep (`npx superkeep-mcp --version`), Node.js and operating system.
+      placeholder: superkeep-mcp 0.1.0, Node 24.1, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages or logs
+      description: The tool's error text, or the client's MCP log (Claude Desktop keeps it in the logs folder as mcp-server-superkeep.log). Check it for notes and emails before pasting.
+      render: text

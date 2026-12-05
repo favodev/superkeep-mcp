@@ -1,0 +1,176 @@
+{
+  "status": 200,
+  "request": {
+    "nodes": [],
+    "clientTimestamp": "2026-12-04T15:08:29.959000Z",
+    "requestHeader": {
+      "clientSessionId": "s--1796396909507--7057478166",
+      "clientPlatform": "ANDROID",
+      "clientVersion": {
+        "major": "9",
+        "minor": "9",
+        "build": "9",
+        "revision": "9"
+      },
+      "capabilities": [
+        {
+          "type": "NC"
+        },
+        {
+          "type": "PI"
+        },
+        {
+          "type": "LB"
+        },
+        {
+          "type": "AN"
+        },
+        {
+          "type": "SH"
+        },
+        {
+          "type": "DR"
+        },
+        {
+          "type": "TR"
+        },
+        {
+          "type": "IN"
+        },
+        {
+          "type": "SNB"
+        },
+        {
+          "type": "MI"
+        },
+        {
+          "type": "CO"
+        }
+      ]
+    },
+    "targetVersion": "AE6QCru7SRdDs2RBMG8waizzCpSEmdAJB8MxPtW4idqP3oZNUj2BAY+pVzUbAjsnjVY=",
+    "userInfo": {
+      "labels": [
+        {
+          "mainId": "tag.iypz0t3tmfs1.1a241998587",
+          "name": "superkeep-fixture",
+          "timestamps": {
+            "kind": "notes#timestamps",
+            "created": "2026-12-04T15:08:29.959000Z",
+            "updated": "2026-12-04T15:08:29.959000Z"
+          },
+          "lastMerged": "1970-01-01T00:00:00.000000Z"
+        }
+      ]
+    }
+  },
+  "response": {
+    "kind": "notes#downSync",
+    "fromVersion": "AE6QCru7SRdDs2RBMG8waizzCpSEmdAJB8MxPtW4idqP3oZNUj2BAY+pVzUbAjsnjVY=",
+    "toVersion": "AE6QCrtYpQZad9rqElXmxtZC6yEPUZFBgMNIPR5FlLE3odcWbnvFU5E2quo7Nicc4fk=",
+    "userInfo": {
+      "timestamps": {
+        "kind": "notes#timestamps",
+        "created": "2020-01-01T00:00:00.000Z"
+      },
+      "settings": {
+        "singleSettings": [
+          {
+            "type": "GLOBAL_CHECKED_LIST_ITEMS_POLICY",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "globalCheckedListItemsPolicyValue": "GRAVEYARD"
+          },
+          {
+            "type": "GLOBAL_NEW_LIST_ITEM_PLACEMENT",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "globalNewListItemPlacementValue": "BOTTOM"
+          },
+          {
+            "type": "LAYOUT_STYLE",
+            "layoutStyleValue": "GRID",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ]
+          },
+          {
+            "type": "SHARING_ENABLED",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "sharingEnabledValue": true
+          },
+          {
+            "type": "WEB_EMBEDS_ENABLED",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "webEmbedsEnabledValue": true
+          },
+          {
+            "type": "WEB_APP_THEME",
+            "applicablePlatforms": [
+              "ANDROID",
+              "WEB",
+              "CRX",
+              "IOS",
+              "CRX_BA"
+            ],
+            "webAppThemeValue": "DEFAULT"
+          }
+        ]
+      },
+      "contextualCoachmarksAcked": [
+        "pinning_cc",
+        "web_dark_theme_cc"
+      ],
+      "labels": [
+        {
+          "name": "superkeep-fixture",
+          "mainId": "tag.iypz0t3tmfs1.1a241998587",
+          "timestamps": {
+            "created": "2026-12-04T15:08:30.182Z",
+            "updated": "2026-12-04T15:08:30.182Z"
+          }
+        }
+      ],
+      "remindersMigrationData": {
+        "remindersMigrationState": "MIGRATION_SKIPPED",
+        "enteredPhase1Time": "2025-10-15T00:00:00.000000Z",
+        "enteredPhase2Time": "2025-10-15T00:00:00.000000Z",
+        "locationRemindersOnEnteringPhase1Count": "0"
+      }
+    },
+    "truncated": false,
+    "incremental": true,
+    "forceFullResync": false,
+    "responseHeader": {
+      "updateState": "UTD",
+      "requestId": "",
+      "experimentIds": []
+    }
+  }
+}

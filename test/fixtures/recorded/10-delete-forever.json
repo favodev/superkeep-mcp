@@ -1,0 +1,126 @@
+{
+  "status": 200,
+  "request": {
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.b3874f3af23a0f92",
+        "serverId": "1Y00saxgOxQZw__j9oaI7KcT1ZyciS22KDXZLi_Z-g3-pHaT0cKCIkeqx0b3XkJenTuk",
+        "parentId": "root",
+        "type": "NOTE",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.718Z",
+          "updated": "2026-12-04T15:08:37.556000Z",
+          "trashed": "1970-01-01T00:00:00.000Z",
+          "userEdited": "2026-12-04T15:08:31.718Z",
+          "deleted": "2026-12-04T15:08:37.556000Z"
+        },
+        "title": "Fixture archived note",
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": true,
+        "isPinned": false,
+        "color": "DEFAULT",
+        "sortValue": "2462267314",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "1",
+        "xplatModel": true,
+        "representation": "FULL"
+      }
+    ],
+    "clientTimestamp": "2026-12-04T15:08:37.556000Z",
+    "requestHeader": {
+      "clientSessionId": "s--1796396909507--7057478166",
+      "clientPlatform": "ANDROID",
+      "clientVersion": {
+        "major": "9",
+        "minor": "9",
+        "build": "9",
+        "revision": "9"
+      },
+      "capabilities": [
+        {
+          "type": "NC"
+        },
+        {
+          "type": "PI"
+        },
+        {
+          "type": "LB"
+        },
+        {
+          "type": "AN"
+        },
+        {
+          "type": "SH"
+        },
+        {
+          "type": "DR"
+        },
+        {
+          "type": "TR"
+        },
+        {
+          "type": "IN"
+        },
+        {
+          "type": "SNB"
+        },
+        {
+          "type": "MI"
+        },
+        {
+          "type": "CO"
+        }
+      ]
+    },
+    "targetVersion": "AE6QCrsmkOrJPxMN0Nz3D1fhZjikL6OaLLmb3/EJOeIHiRQpMeUJWoHSWIuz1lGlQzo="
+  },
+  "response": {
+    "kind": "notes#downSync",
+    "fromVersion": "AE6QCrsmkOrJPxMN0Nz3D1fhZjikL6OaLLmb3/EJOeIHiRQpMeUJWoHSWIuz1lGlQzo=",
+    "toVersion": "AE6QCrs7ex/upjl2ZJ3mTBit4+Yl70wwBAYeDjB5It8GXSzcBhac0iJxf9mxNT5MNYYP7VWDAXeU1PRrzpa+R57ZWtNP7h/ZChkuy33I+Pte8pZmKll7ZM7za9mu",
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.b3874f3af23a0f92",
+        "serverId": "1Y00saxgOxQZw__j9oaI7KcT1ZyciS22KDXZLi_Z-g3-pHaT0cKCIkeqx0b3XkJenTuk",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "deleted": "2026-12-04T15:08:37.996Z",
+          "userEdited": "1970-01-01T00:00:00.000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      }
+    ],
+    "truncated": false,
+    "incremental": true,
+    "forceFullResync": false,
+    "responseHeader": {
+      "updateState": "UTD",
+      "requestId": "",
+      "experimentIds": []
+    },
+    "writeResults": [
+      {
+        "id": "1a24199871c.b3874f3af23a0f92",
+        "status": "SUCCESS"
+      }
+    ]
+  }
+}

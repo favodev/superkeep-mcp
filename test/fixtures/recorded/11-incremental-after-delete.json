@@ -1,0 +1,73 @@
+{
+  "status": 200,
+  "response": {
+    "kind": "notes#downSync",
+    "fromVersion": "AE6QCrurriLG1gLtrPiboj0/a+zTTP1wxi/cobPzG1JO9dNnAZFXHb4Q3U8aRUQ/5tM=",
+    "toVersion": "AE6QCrvboO+JFqVUTlU84iKoAFdKpHq2FrfP8NztsDD9Tl4/TBcyK1orkxdkCI8Ij+9BjNKXZ4khxB84qw0wg1Eb3GtVLh9Bn4Jch2b7ExAGZUrqFQjHweLAgXZf",
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.034c62985394c242",
+        "serverId": "1oAWTbmG1VqOuhaY7Q7TywUQzGc74cp2By1WD8yA93c274CCPIMnc5GPZKakbipJj1GE",
+        "parentId": "root",
+        "type": "NOTE",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.751Z",
+          "updated": "2026-12-04T15:08:36.981Z",
+          "trashed": "1970-01-01T00:00:00.000Z",
+          "userEdited": "2026-12-04T15:08:31.751Z"
+        },
+        "title": "Fixture text note",
+        "labelIds": [
+          {
+            "labelId": "tag.iypz0t3tmfs1.1a241998587"
+          }
+        ],
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": false,
+        "isPinned": false,
+        "color": "YELLOW",
+        "sortValue": "1431762779",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "1",
+        "xplatModel": true,
+        "representation": "DELTA"
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.b3874f3af23a0f92",
+        "serverId": "1Y00saxgOxQZw__j9oaI7KcT1ZyciS22KDXZLi_Z-g3-pHaT0cKCIkeqx0b3XkJenTuk",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "deleted": "2026-12-04T15:08:37.996Z",
+          "userEdited": "1970-01-01T00:00:00.000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      }
+    ],
+    "truncated": false,
+    "incremental": true,
+    "forceFullResync": false,
+    "responseHeader": {
+      "updateState": "UTD",
+      "requestId": "",
+      "experimentIds": []
+    }
+  }
+}

@@ -1,0 +1,571 @@
+{
+  "status": 200,
+  "request": {
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.034c62985394c242",
+        "type": "NOTE",
+        "parentId": "root",
+        "sortValue": "1431762779",
+        "text": "",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z",
+          "userEdited": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "color": "YELLOW",
+        "isArchived": false,
+        "isPinned": false,
+        "title": "Fixture text note",
+        "labelIds": [
+          {
+            "labelId": "tag.iypz0t3tmfs1.1a241998587",
+            "deleted": "1970-01-01T00:00:00.000000Z"
+          }
+        ],
+        "collaborators": []
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.ed6b77ab7fde86b0",
+        "type": "LIST_ITEM",
+        "parentId": "1a24199871c.034c62985394c242",
+        "parentServerId": null,
+        "superListItemId": null,
+        "checked": false,
+        "sortValue": "10000",
+        "text": "First line\nSegunda línea con tilde",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.557682fd899135f8",
+        "type": "LIST",
+        "parentId": "root",
+        "sortValue": "2780616003",
+        "text": "",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z",
+          "userEdited": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "color": "GREEN",
+        "isArchived": false,
+        "isPinned": false,
+        "title": "Fixture list",
+        "collaborators": []
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.34d9f13cc61ebb9d",
+        "type": "LIST_ITEM",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": null,
+        "superListItemId": null,
+        "checked": false,
+        "sortValue": "30000",
+        "text": "milk",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.975c9b71a557d603",
+        "type": "LIST_ITEM",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": null,
+        "superListItemId": null,
+        "checked": false,
+        "sortValue": "20000",
+        "text": "bread",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.38d61588f1da9461",
+        "type": "LIST_ITEM",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": null,
+        "superListItemId": "1a24199871c.975c9b71a557d603",
+        "checked": false,
+        "sortValue": "10000",
+        "text": "wholegrain",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.3321d127f141439c",
+        "type": "LIST_ITEM",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": null,
+        "superListItemId": null,
+        "checked": true,
+        "sortValue": "5000",
+        "text": "eggs",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.b3874f3af23a0f92",
+        "type": "NOTE",
+        "parentId": "root",
+        "sortValue": "2462267314",
+        "text": "",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z",
+          "userEdited": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "color": "DEFAULT",
+        "isArchived": true,
+        "isPinned": false,
+        "title": "Fixture archived note",
+        "collaborators": []
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.d224fc5446a83347",
+        "type": "LIST_ITEM",
+        "parentId": "1a24199871c.b3874f3af23a0f92",
+        "parentServerId": null,
+        "superListItemId": null,
+        "checked": false,
+        "sortValue": "10000",
+        "text": "archived body",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:30.364000Z",
+          "updated": "2026-12-04T15:08:30.364000Z"
+        },
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "graveyardState": "COLLAPSED",
+          "checkedListItemsPolicy": "GRAVEYARD"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      }
+    ],
+    "clientTimestamp": "2026-12-04T15:08:30.364000Z",
+    "requestHeader": {
+      "clientSessionId": "s--1796396909507--7057478166",
+      "clientPlatform": "ANDROID",
+      "clientVersion": {
+        "major": "9",
+        "minor": "9",
+        "build": "9",
+        "revision": "9"
+      },
+      "capabilities": [
+        {
+          "type": "NC"
+        },
+        {
+          "type": "PI"
+        },
+        {
+          "type": "LB"
+        },
+        {
+          "type": "AN"
+        },
+        {
+          "type": "SH"
+        },
+        {
+          "type": "DR"
+        },
+        {
+          "type": "TR"
+        },
+        {
+          "type": "IN"
+        },
+        {
+          "type": "SNB"
+        },
+        {
+          "type": "MI"
+        },
+        {
+          "type": "CO"
+        }
+      ]
+    },
+    "targetVersion": "AE6QCrtYpQZad9rqElXmxtZC6yEPUZFBgMNIPR5FlLE3odcWbnvFU5E2quo7Nicc4fk="
+  },
+  "response": {
+    "kind": "notes#downSync",
+    "fromVersion": "AE6QCrtYpQZad9rqElXmxtZC6yEPUZFBgMNIPR5FlLE3odcWbnvFU5E2quo7Nicc4fk=",
+    "toVersion": "AE6QCru17cfZJ2YQmW7G/Bqsau1wWdUzovrFeoNWTG/axxojYw3BOQomJbDQ645r/5aIjbL3L84EjGftrCkRGF6k/KDRTWrWrTlne/rrhGJNxQDsPZ7dFwa5QXZ1",
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.557682fd899135f8",
+        "serverId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "parentId": "root",
+        "type": "LIST",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.156Z",
+          "updated": "2026-12-04T15:08:31.526Z",
+          "trashed": "1970-01-01T00:00:00.000Z",
+          "userEdited": "2026-12-04T15:08:31.156Z"
+        },
+        "title": "Fixture list",
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": false,
+        "isPinned": false,
+        "color": "GREEN",
+        "sortValue": "2780616003",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup",
+          "annotations": [
+            {
+              "id": "bf6f35b5-78be-4b19-b73e-14f186017ddd",
+              "taskAssist": {
+                "suggestType": "GROCERY_ITEM"
+              }
+            },
+            {
+              "id": "cdd4c682-a30f-4e9d-ab3e-78a977599f9e",
+              "topicCategory": {
+                "category": "FOOD"
+              }
+            }
+          ]
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "1",
+        "xplatModel": true,
+        "representation": "DELTA"
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.b3874f3af23a0f92",
+        "serverId": "1Y00saxgOxQZw__j9oaI7KcT1ZyciS22KDXZLi_Z-g3-pHaT0cKCIkeqx0b3XkJenTuk",
+        "parentId": "root",
+        "type": "NOTE",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.718Z",
+          "updated": "2026-12-04T15:08:31.718Z",
+          "trashed": "1970-01-01T00:00:00.000Z",
+          "userEdited": "2026-12-04T15:08:31.718Z"
+        },
+        "title": "Fixture archived note",
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": true,
+        "isPinned": false,
+        "color": "DEFAULT",
+        "sortValue": "2462267314",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "1",
+        "xplatModel": true,
+        "representation": "DELTA"
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.034c62985394c242",
+        "serverId": "1oAWTbmG1VqOuhaY7Q7TywUQzGc74cp2By1WD8yA93c274CCPIMnc5GPZKakbipJj1GE",
+        "parentId": "root",
+        "type": "NOTE",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.751Z",
+          "updated": "2026-12-04T15:08:31.751Z",
+          "trashed": "1970-01-01T00:00:00.000Z",
+          "userEdited": "2026-12-04T15:08:31.751Z"
+        },
+        "title": "Fixture text note",
+        "labelIds": [
+          {
+            "labelId": "tag.iypz0t3tmfs1.1a241998587"
+          }
+        ],
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": false,
+        "isPinned": false,
+        "color": "YELLOW",
+        "sortValue": "1431762779",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "1",
+        "xplatModel": true,
+        "representation": "DELTA"
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.3321d127f141439c",
+        "serverId": "1zxiZK0ZM7U8cZSsiiYtzQPWBPTACSYQyO5wccYYPaeewCYUBOBfkvacHTHZCqgG423A",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "type": "LIST_ITEM",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "1970-01-01T00:00:00.001Z",
+          "updated": "1970-01-01T00:00:00.002Z"
+        },
+        "text": "eggs",
+        "checked": true,
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "sortValue": "5000",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.34d9f13cc61ebb9d",
+        "serverId": "1uUEbZvkGHKI4EZuUswCMUvGduIB65UXOGaKZEq9Y9TYuZV0VavNa9kSI4e1dW23GLZA",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "type": "LIST_ITEM",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "1970-01-01T00:00:00.001Z",
+          "updated": "1970-01-01T00:00:00.002Z"
+        },
+        "text": "milk",
+        "checked": false,
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "sortValue": "30000",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.975c9b71a557d603",
+        "serverId": "1_3lm7mn7BDAs9ttxYIsVRXnMZjOWmvhc0Y__0pE_UZPkXSRtzi9EM0fl4KE0zwdQ-1I",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "type": "LIST_ITEM",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "1970-01-01T00:00:00.001Z",
+          "updated": "1970-01-01T00:00:00.002Z"
+        },
+        "text": "bread",
+        "checked": false,
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "sortValue": "20000",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.38d61588f1da9461",
+        "serverId": "17Ar8rGwh2ONiMU2FQkVfaRGAEkhxBIJsbh5X1VZXmbU2og4CEHdV0Ar6aUuPKlfgXz8",
+        "parentId": "1a24199871c.557682fd899135f8",
+        "parentServerId": "1Oon3Qf_FMJky_p1JwyfpvHBJdfIW8Fo4fUUzYXpGQIIJ_kKS0vdh6KcLVyak0jFZr_E",
+        "type": "LIST_ITEM",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "1970-01-01T00:00:00.001Z",
+          "updated": "1970-01-01T00:00:00.002Z"
+        },
+        "text": "wholegrain",
+        "checked": false,
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "sortValue": "10000",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "superListItemId": "1a24199871c.975c9b71a557d603",
+        "superListItemServerId": "1_3lm7mn7BDAs9ttxYIsVRXnMZjOWmvhc0Y__0pE_UZPkXSRtzi9EM0fl4KE0zwdQ-1I"
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.d224fc5446a83347",
+        "serverId": "1uu8SJKBLGqKfT-eByZfCua8AeN-PeSFWDeqFA8PaVQ_L4DZSbG9s5ldHwsZUAp9UgLg",
+        "parentId": "1a24199871c.b3874f3af23a0f92",
+        "parentServerId": "1Y00saxgOxQZw__j9oaI7KcT1ZyciS22KDXZLi_Z-g3-pHaT0cKCIkeqx0b3XkJenTuk",
+        "type": "LIST_ITEM",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "1970-01-01T00:00:00.001Z",
+          "updated": "1970-01-01T00:00:00.002Z"
+        },
+        "text": "archived body",
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      },
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.ed6b77ab7fde86b0",
+        "serverId": "1kJTG7cTVNxTTboH98KKvidRyPOJa2dH9kvS4Dp8OE7nysN5dYfALhjaoFPSGfwZnkhg",
+        "parentId": "1a24199871c.034c62985394c242",
+        "parentServerId": "1oAWTbmG1VqOuhaY7Q7TywUQzGc74cp2By1WD8yA93c274CCPIMnc5GPZKakbipJj1GE",
+        "type": "LIST_ITEM",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "1970-01-01T00:00:00.001Z",
+          "updated": "1970-01-01T00:00:00.002Z"
+        },
+        "text": "First line\nSegunda línea con tilde",
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "EXPANDED"
+        },
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        }
+      }
+    ],
+    "truncated": false,
+    "incremental": true,
+    "forceFullResync": false,
+    "responseHeader": {
+      "updateState": "UTD",
+      "requestId": "",
+      "experimentIds": []
+    },
+    "writeResults": [
+      {
+        "id": "1a24199871c.034c62985394c242",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "1a24199871c.557682fd899135f8",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "1a24199871c.b3874f3af23a0f92",
+        "status": "SUCCESS"
+      }
+    ]
+  }
+}

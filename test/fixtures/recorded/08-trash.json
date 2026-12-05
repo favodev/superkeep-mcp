@@ -1,0 +1,149 @@
+{
+  "status": 200,
+  "request": {
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.034c62985394c242",
+        "serverId": "1oAWTbmG1VqOuhaY7Q7TywUQzGc74cp2By1WD8yA93c274CCPIMnc5GPZKakbipJj1GE",
+        "parentId": "root",
+        "type": "NOTE",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.751Z",
+          "updated": "2026-12-04T15:08:35.717000Z",
+          "trashed": "2026-12-04T15:08:35.717000Z",
+          "userEdited": "2026-12-04T15:08:31.751Z"
+        },
+        "title": "Fixture text note",
+        "labelIds": [
+          {
+            "labelId": "tag.iypz0t3tmfs1.1a241998587"
+          }
+        ],
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": false,
+        "isPinned": false,
+        "color": "YELLOW",
+        "sortValue": "1431762779",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "1",
+        "xplatModel": true,
+        "representation": "FULL"
+      }
+    ],
+    "clientTimestamp": "2026-12-04T15:08:35.717000Z",
+    "requestHeader": {
+      "clientSessionId": "s--1796396909507--7057478166",
+      "clientPlatform": "ANDROID",
+      "clientVersion": {
+        "major": "9",
+        "minor": "9",
+        "build": "9",
+        "revision": "9"
+      },
+      "capabilities": [
+        {
+          "type": "NC"
+        },
+        {
+          "type": "PI"
+        },
+        {
+          "type": "LB"
+        },
+        {
+          "type": "AN"
+        },
+        {
+          "type": "SH"
+        },
+        {
+          "type": "DR"
+        },
+        {
+          "type": "TR"
+        },
+        {
+          "type": "IN"
+        },
+        {
+          "type": "SNB"
+        },
+        {
+          "type": "MI"
+        },
+        {
+          "type": "CO"
+        }
+      ]
+    },
+    "targetVersion": "AE6QCrurriLG1gLtrPiboj0/a+zTTP1wxi/cobPzG1JO9dNnAZFXHb4Q3U8aRUQ/5tM="
+  },
+  "response": {
+    "kind": "notes#downSync",
+    "fromVersion": "AE6QCrurriLG1gLtrPiboj0/a+zTTP1wxi/cobPzG1JO9dNnAZFXHb4Q3U8aRUQ/5tM=",
+    "toVersion": "AE6QCruSFVtn+4CFdHPhmKa3M5y4fE1C3WZ9FeOwG1Vv/KGLbbUF7uTmAZER+lR23QzvY8jmc+FlvB6b3OlPuOW4rM9C88oLUQ2mTflkey572SP7IHNHFW9eldTr",
+    "nodes": [
+      {
+        "kind": "notes#node",
+        "id": "1a24199871c.034c62985394c242",
+        "serverId": "1oAWTbmG1VqOuhaY7Q7TywUQzGc74cp2By1WD8yA93c274CCPIMnc5GPZKakbipJj1GE",
+        "parentId": "root",
+        "type": "NOTE",
+        "timestamps": {
+          "kind": "notes#timestamps",
+          "created": "2026-12-04T15:08:31.751Z",
+          "updated": "2026-12-04T15:08:36.100Z",
+          "trashed": "2026-12-04T15:08:36.100Z",
+          "userEdited": "2026-12-04T15:08:31.751Z"
+        },
+        "title": "Fixture text note",
+        "labelIds": [
+          {
+            "labelId": "tag.iypz0t3tmfs1.1a241998587"
+          }
+        ],
+        "nodeSettings": {
+          "newListItemPlacement": "BOTTOM",
+          "checkedListItemsPolicy": "GRAVEYARD",
+          "graveyardState": "COLLAPSED"
+        },
+        "isArchived": false,
+        "isPinned": false,
+        "color": "YELLOW",
+        "sortValue": "1431762779",
+        "annotationsGroup": {
+          "kind": "notes#annotationsGroup"
+        },
+        "lastModifierEmail": "test@example.com",
+        "moved": "1",
+        "baseNoteRevision": "1",
+        "xplatModel": true,
+        "representation": "DELTA"
+      }
+    ],
+    "truncated": false,
+    "incremental": true,
+    "forceFullResync": false,
+    "responseHeader": {
+      "updateState": "UTD",
+      "requestId": "",
+      "experimentIds": []
+    },
+    "writeResults": [
+      {
+        "id": "1a24199871c.034c62985394c242",
+        "status": "SUCCESS"
+      }
+    ]
+  }
+}
