@@ -19,6 +19,8 @@ export interface JournalEntry {
   before: RawNode[];
   created: string[];
   labelsBefore?: RawLabel[] | undefined;
+  /** keep_share: who it added and removed, so undo changes back only those people. */
+  shared?: { added: string[]; removed: string[] } | undefined;
   undone?: string | undefined;
   undoOf?: string | undefined;
 }
@@ -85,11 +87,14 @@ export class Journal {
     await rename(tmp, this.file);
   }
 
+  /** Links a change and the undo that reverted it, both ways. */
   async markUndone(id: string, undoEntryId: string): Promise<void> {
     const all = await this.entries();
     const entry = all.find((e) => e.id === id);
     if (!entry) return;
     entry.undone = undoEntryId;
+    const undo = all.find((e) => e.id === undoEntryId);
+    if (undo) undo.undoOf = id;
     await this.rewrite(all);
   }
 

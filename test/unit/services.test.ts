@@ -161,6 +161,22 @@ describe('KeepService writes', () => {
     expect(history.find((h) => h.tool === 'keep_remove_items')!.undone).toBe(true);
   });
 
+  it('undoes the change before when undoing twice, instead of redoing the first', async () => {
+    const { svc } = await setup();
+    const { notes } = await svc.create({ kind: 'note', title: 'Nota', text: 'x' });
+    const id = notes[0]!.id;
+    await svc.update([id], { color: 'red' });
+    await svc.update([id], { pinned: true });
+    expect((await svc.undo()).notes[0]).toMatchObject({ color: 'RED', pinned: false });
+    expect((await svc.undo()).notes[0]).toMatchObject({ color: 'DEFAULT', pinned: false });
+    const history = await svc.history();
+    expect(history.slice(0, 2).map((h) => [h.tool, !!h.undoOf])).toEqual([
+      ['keep_undo', true],
+      ['keep_undo', true],
+    ]);
+    expect(history.filter((h) => h.tool === 'keep_update').every((h) => h.undone)).toBe(true);
+  });
+
   it('undoes a creation by moving the note to the trash', async () => {
     const { svc } = await setup();
     const { notes } = await svc.create({ kind: 'note', title: 'Oops', text: 'x' });

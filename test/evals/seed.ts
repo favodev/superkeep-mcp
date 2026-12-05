@@ -4,11 +4,31 @@
 import { SyncEngine } from '../../src/protocol/sync.ts';
 import { Policy } from '../../src/safety/policy.ts';
 import { KeepService } from '../../src/services/keep.ts';
-import { FakeKeep } from '../fake-keep/fake-keep.ts';
+import { FakeKeep, type FakeMedia } from '../fake-keep/fake-keep.ts';
 import { synthetic } from '../helpers.ts';
 
 // Same address the synthetic fixture uses for its own notes.
 export const EVAL_ACCOUNT = 'test@example.com';
+
+/** The lasagna recipe before its last edit, as Keep's version history keeps it. */
+export const LASAGNA_BEFORE = 'Láminas, carne molida, salsa de tomate, queso y albahaca.\nHorno 200° por 30 minutos.';
+
+/** Keep's version history for the lasagna recipe: the current text and the one before. */
+export function seedHistory(fake: FakeKeep, media: FakeMedia): void {
+  const note = fake.topLevel().find((n) => n.title === 'Receta lasaña');
+  if (!note?.serverId) return;
+  const html = (text: string) => `<html><body>${text.split('\n').map((l) => `<p><span>${l}</span></p>`).join('')}</body></html>`;
+  media.history.set(note.serverId, {
+    page: {
+      revisionTiles: [
+        { revision: '41', timestamp: '2026-12-04T19:20:00Z', contributorIds: ['0'] },
+        { revision: '37', timestamp: '2026-11-28T12:05:00Z', contributorIds: ['0'] },
+      ],
+      contributors: [{ id: '0', name: 'Eval User' }],
+    },
+    html: { '41': html('Láminas, carne molida, salsa de tomate, queso.\nHorno 180° por 40 minutos.'), '37': html(LASAGNA_BEFORE) },
+  });
+}
 
 export async function buildSeed(): Promise<ReturnType<FakeKeep['toJSON']>> {
   const fake = new FakeKeep();

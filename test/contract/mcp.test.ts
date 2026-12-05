@@ -1,6 +1,6 @@
 // Contract tests: a real MCP client talks to the server over an in-memory
 // transport, in both protocol eras, with the simulated Keep behind it.
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
@@ -16,7 +16,8 @@ import { Policy, type PolicyOptions } from '../../src/safety/policy.ts';
 import { KeepService } from '../../src/services/keep.ts';
 import { newKey } from '../../src/store/crypto.ts';
 import { Journal } from '../../src/store/journal.ts';
-import { FakeKeep } from '../fake-keep/fake-keep.ts';
+import { FakeKeep, FakeMedia } from '../fake-keep/fake-keep.ts';
+import { makePng } from '../helpers.ts';
 
 let dir: string;
 const closers: (() => Promise<void>)[] = [];
@@ -44,7 +45,8 @@ interface Options {
 async function connect(opts: Options = {}) {
   const fake = new FakeKeep();
   const policy = new Policy({ freshSeconds: 0, ...opts.policy });
-  const svc = new KeepService({ email: 'me@example.com', engine: new SyncEngine(fake), policy, journal: new Journal(dir, 'me@example.com', newKey()) });
+  const media = new FakeMedia(fake);
+  const svc = new KeepService({ email: 'me@example.com', engine: new SyncEngine(fake), policy, media, journal: new Journal(dir, 'me@example.com', newKey()) });
   await svc.init();
   let signedIn = opts.signedIn ?? true;
   const service = async () => {
@@ -80,19 +82,21 @@ async function connect(opts: Options = {}) {
     const text = (r.content as { type: string; text?: string }[]).find((c) => c.type === 'text')?.text ?? '';
     return { isError: !!r.isError, text, data: r.structuredContent as Record<string, any> };
   };
-  return { fake, svc, client, call, elicited, signIn: () => (signedIn = true) };
+  return { fake, media, svc, client, call, elicited, signIn: () => (signedIn = true) };
 }
 
 const names = async (client: Client) => (await client.listTools()).tools.map((t) => t.name).sort();
 
 describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
-  it('lists the 13 default tools and keep_login with titles, annotations and output schemas', async () => {
+  it('lists the 16 default tools and keep_login with titles, annotations and output schemas', async () => {
     const { client } = await connect({ era });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'keep_add_items',
+      'keep_attach_image',
       'keep_create',
       'keep_delete_label',
+      'keep_export',
       'keep_get',
       'keep_get_attachment',
       'keep_history',
@@ -104,6 +108,7 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
       'keep_undo',
       'keep_update',
       'keep_update_items',
+      'keep_versions',
     ]);
     for (const t of tools) {
       expect(t.title, t.name).toBeTruthy();
@@ -261,6 +266,68 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
   });
 });
 
+describe('images, versions, export and sharing over MCP', () => {
+  it('attaches an image file by its full path, and explains a wrong path', async () => {
+    const { call, media } = await connect();
+    const { data } = await call('keep_create', { title: 'Pizarra', text: 'reunión' });
+    const path = join(dir, 'pizarra.png');
+    await writeFile(path, makePng(40, 30));
+    const done = await call('keep_attach_image', { note: data.notes[0].id, path });
+    expect(done.data).toMatchObject({ status: 'done', summary: 'Attached an image to "Pizarra"', details: { type: 'image/png', width: 40, height: 30 } });
+    expect(done.data.notes[0].attachments).toHaveLength(1);
+    expect(media.uploads).toHaveLength(1);
+
+    const relative = await call('keep_attach_image', { note: data.notes[0].id, path: 'pizarra.png' });
+    expect(relative.isError).toBe(true);
+    expect(relative.text).toMatch(/^invalid: Give the full path/);
+  });
+
+  it("lists a note's versions and reads one", async () => {
+    const { call, media } = await connect();
+    const { data } = await call('keep_create', { title: 'Receta', text: 'harina' });
+    const id = data.notes[0].id;
+    media.history.set(`srv-${id}`, { page: { revisionTiles: [{ revision: '3', timestamp: '2026-12-05T10:00:00Z', contributorIds: ['0'] }], contributors: [{ id: '0', name: 'Demo' }] }, html: { '3': '<p>harina</p><p>sal</p>' } });
+    const list = await call('keep_versions', { note: id });
+    expect(list.data).toEqual({ note_id: id, title: 'Receta', versions: [{ revision: '3', at: '2026-12-05T10:00:00Z', by: ['Demo'] }] });
+    const one = await call('keep_versions', { note: id, revision: '3' });
+    expect(one.data).toEqual({ note_id: id, title: 'Receta', revision: '3', kind: 'note', text: 'harina\nsal' });
+  });
+
+  it('exports to a folder, then only what changed, and works in read-only mode', async () => {
+    const { call } = await connect();
+    await call('keep_create', { title: 'Uno', text: 'a' });
+    await call('keep_create', { title: 'Dos', items: ['x'] });
+    const folder = join(dir, 'Keep export');
+    const first = await call('keep_export', { folder, format: 'obsidian' });
+    expect(first.data).toMatchObject({ folder, format: 'obsidian', notes: { written: 2, unchanged: 0, removed: 0, total: 2 }, attachments: { downloaded: 0, failed: 0, pending: 0 } });
+    expect((await readdir(folder)).sort()).toEqual(['.superkeep-export.json', 'Dos.md', 'Uno.md']);
+    expect((await call('keep_export', { folder, format: 'obsidian' })).data.notes).toMatchObject({ written: 0, unchanged: 2 });
+    const wrong = await call('keep_export', { folder, format: 'json' });
+    expect(wrong.text).toMatch(/^invalid: .*holds an export in obsidian format/);
+
+    const readOnly = await connect({ policy: { readOnly: true } });
+    readOnly.fake.seed({ id: 'n-ro', type: 'NOTE', parentId: 'root', title: 'Solo lectura', timestamps: { created: '2026-12-01T00:00:00.000Z', updated: '2026-12-01T00:00:00.000Z' } });
+    expect((await readOnly.call('keep_export', { folder: join(dir, 'ro') })).data.notes.written).toBe(1);
+  });
+
+  it('shares only after the user agrees, with a token bound to the people', async () => {
+    const { call, fake } = await connect({ policy: { toolsets: ['core', 'write', 'history', 'sharing'] } });
+    const { data } = await call('keep_create', { title: 'Viaje', text: 'pasajes' });
+    const note = data.notes[0].id;
+    const pending = await call('keep_share', { note, add: ['ana@example.com'] });
+    expect(pending.data.status).toBe('confirmation_required');
+    expect(pending.data.summary).toContain('Google emails them');
+    const other = await call('keep_share', { note, add: ['eve@example.com'], confirm_token: pending.data.confirm_token });
+    expect(other.isError).toBe(true);
+    expect(fake.get(note)?.roleInfo ?? []).toEqual([]);
+
+    const again = await call('keep_share', { note, add: ['ana@example.com'] });
+    const done = await call('keep_share', { note, add: ['ana@example.com'], confirm_token: again.data.confirm_token });
+    expect(done.data.status).toBe('done');
+    expect(done.data.notes[0].collaborators.map((c: { email: string }) => c.email)).toEqual(['me@example.com', 'ana@example.com']);
+  });
+});
+
 describe('MCP policy surface', () => {
   it('adds the danger tools only when enabled', async () => {
     const { client, call } = await connect({ policy: { toolsets: ['core', 'write', 'lists', 'labels', 'history', 'danger'] } });
@@ -270,9 +337,15 @@ describe('MCP policy surface', () => {
     expect(pending.data.status).toBe('confirmation_required');
   });
 
-  it('exposes only read tools in read-only mode', async () => {
-    const { client } = await connect({ policy: { readOnly: true } });
-    expect(await names(client)).toEqual(['keep_get', 'keep_get_attachment', 'keep_history', 'keep_login', 'keep_overview', 'keep_search']);
+  it('exposes only tools that read or export in read-only mode', async () => {
+    const { client } = await connect({ policy: { readOnly: true, toolsets: ['core', 'write', 'history', 'export', 'sharing', 'danger'] } });
+    expect(await names(client)).toEqual(['keep_export', 'keep_get', 'keep_get_attachment', 'keep_history', 'keep_login', 'keep_overview', 'keep_search', 'keep_versions']);
+  });
+
+  it('adds keep_share only when sharing is enabled', async () => {
+    expect(await names((await connect()).client)).not.toContain('keep_share');
+    const { client } = await connect({ policy: { toolsets: ['core', 'sharing'] } });
+    expect(await names(client)).toContain('keep_share');
   });
 
   it('lists every tool before sign-in too, and never changes the list (clients that ignore list_changed)', async () => {

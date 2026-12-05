@@ -1,9 +1,11 @@
 // A simulated Keep backend with the semantics of the real one:
 // versions and paging, last write wins (no conflict detection), tombstones,
 // labels as a full list (key omitted when empty), serverIds, writeResults per
-// note, and the checked parent/child rule.
-import type { ChangesRequest } from '../../src/protocol/api.ts';
-import type { ChangesResponse, RawLabel, RawNode } from '../../src/protocol/raw.ts';
+// note, the checked parent/child rule, and share requests that change who is
+// on a note. FakeMedia adds uploads, downloads and version history.
+import type { ChangesRequest, RevisionPage } from '../../src/protocol/api.ts';
+import type { ChangesResponse, RawBlob, RawLabel, RawNode } from '../../src/protocol/raw.ts';
+import type { MediaClient } from '../../src/services/keep.ts';
 import type { ChangesClient } from '../../src/protocol/sync.ts';
 import { isSet } from '../../src/protocol/time.ts';
 
@@ -14,6 +16,8 @@ interface Stored {
 }
 
 export class FakeKeep implements ChangesClient {
+  /** The signed-in account: owner of the notes it shares. */
+  owner = 'me@example.com';
   version = 0;
   pageSize = 500;
   readonly store = new Map<string, Stored>();
@@ -91,6 +95,18 @@ export class FakeKeep implements ChangesClient {
     node.serverId = existing?.node.serverId ?? `srv-${n.id}`;
     if (node.parentId && node.parentId !== 'root') node.parentServerId = this.store.get(node.parentId)?.node.serverId ?? null;
     if (node.labelIds) node.labelIds = node.labelIds.map((l) => ({ labelId: l.labelId }));
+    if (node.shareRequests) {
+      // Keep lists the owner once a note is shared, and drops the request itself.
+      let roles = [...(node.roleInfo ?? [])];
+      if (!roles.length) roles.push({ email: this.owner, role: 'O' });
+      for (const r of node.shareRequests) {
+        const email = r.email.toLowerCase();
+        if (r.type === 'WR' && !roles.some((x) => x.email?.toLowerCase() === email)) roles.push({ email, role: 'W' });
+        if (r.type === 'RM') roles = roles.filter((x) => x.email?.toLowerCase() !== email || x.role === 'O');
+      }
+      node.roleInfo = roles.length > 1 ? roles : [];
+      delete node.shareRequests;
+    }
     if (isSet(node.timestamps?.deleted)) {
       this.store.set(n.id, { node: { id: n.id, serverId: node.serverId, timestamps: { deleted: node.timestamps!.deleted } }, v, tombstone: true });
       for (const [id, s] of this.store) if (s.node.parentId === n.id) this.store.delete(id);
@@ -146,5 +162,55 @@ export class FakeKeep implements ChangesClient {
 
   topLevel(): RawNode[] {
     return [...this.store.values()].filter((s) => !s.tombstone && s.node.parentId === 'root').map((s) => s.node);
+  }
+}
+
+/** Attachments and version history, as Keep's media and revision endpoints answer. */
+export class FakeMedia implements MediaClient {
+  readonly files = new Map<string, { bytes: Buffer; mimetype: string }>();
+  readonly uploads: { noteServerId: string; blobServerId: string; bytes: number; mimetype: string }[] = [];
+  readonly history = new Map<string, { page: RevisionPage; html: Record<string, string> }>();
+  /** When set, the next upload fails with this error. */
+  failUpload: Error | undefined;
+
+  readonly keep: FakeKeep;
+
+  constructor(keep: FakeKeep) {
+    this.keep = keep;
+  }
+
+  async uploadMedia(noteServerId: string, blobServerId: string, bytes: Buffer, mimetype: string): Promise<RawBlob | undefined> {
+    if (this.failUpload) {
+      const err = this.failUpload;
+      this.failUpload = undefined;
+      throw err;
+    }
+    const stored = [...this.keep.store.values()].find((s) => !s.tombstone && s.node.serverId === blobServerId);
+    if (!stored || stored.node.parentServerId !== noteServerId) throw new Error('HTTP 404');
+    this.uploads.push({ noteServerId, blobServerId, bytes: bytes.length, mimetype });
+    this.files.set(blobServerId, { bytes, mimetype });
+    stored.node.blob = { ...stored.node.blob, is_uploaded: true, media_id: `media-${blobServerId}` };
+    stored.v = ++this.keep.version;
+    return stored.node.blob;
+  }
+
+  async mediaLink(_noteServerId: string, blobServerId: string): Promise<string> {
+    return `https://media.example/${blobServerId}`;
+  }
+
+  async download(link: string): Promise<{ bytes: Buffer; contentType: string }> {
+    const file = this.files.get(link.split('/').pop()!);
+    if (!file) throw new Error('HTTP 404');
+    return { bytes: file.bytes, contentType: file.mimetype };
+  }
+
+  async revisions(noteServerId: string): Promise<RevisionPage> {
+    return this.history.get(noteServerId)?.page ?? { revisionTiles: [] };
+  }
+
+  async revisionHtml(noteServerId: string, revision: string): Promise<string> {
+    const html = this.history.get(noteServerId)?.html[revision];
+    if (html === undefined) throw new Error('HTTP 404');
+    return html;
   }
 }

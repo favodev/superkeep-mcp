@@ -10,9 +10,9 @@ import { browserSignIn } from '../../src/cli/sign-in.ts';
 import { LoginFlow } from '../../src/mcp/login.ts';
 
 describe('serve options', () => {
-  it('uses the defaults: 5 toolsets, no danger, confirmation at 10', () => {
+  it('uses the defaults: 6 toolsets, no sharing, no danger, confirmation at 10', () => {
     const c = parseServe([], {});
-    expect(c.policy.toolsets).toEqual(['core', 'write', 'lists', 'labels', 'history']);
+    expect(c.policy.toolsets).toEqual(['core', 'write', 'lists', 'labels', 'history', 'export']);
     expect(c.policy.readOnly).toBe(false);
     expect(c.policy.confirm).toEqual({ notes: 10, itemsRemoved: 10, itemsChecked: 25 });
     expect(c.tools).toBeUndefined();
@@ -29,6 +29,12 @@ describe('serve options', () => {
     expect(c.policy.hideLabels).toEqual(['privado', 'diario']);
     expect(c.policy.confirm).toEqual({ notes: 5, itemsRemoved: 5, itemsChecked: 25 });
     expect(c.account).toBe('Me@Example.com');
+  });
+
+  it('turns sharing and permanent deletion on from the .mcpb checkboxes', () => {
+    expect(parseServe([], { SUPERKEEP_SHARING: 'true' }).policy.toolsets).toContain('sharing');
+    expect(parseServe([], { SUPERKEEP_SHARING: 'false', SUPERKEEP_DANGER: 'false' }).policy.toolsets).not.toEqual(expect.arrayContaining(['sharing']));
+    expect(parseServe(['--enable', 'sharing,danger'], {}).policy.toolsets).toEqual(expect.arrayContaining(['sharing', 'danger']));
   });
 
   it('reads the SUPERKEEP_* environment (the .mcpb manifest uses it)', () => {

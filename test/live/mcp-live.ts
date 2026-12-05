@@ -6,10 +6,15 @@
 // The optional path runs another build, e.g. an unpacked .mcpb bundle.
 //
 // Uses the default signed-in account. Creates one checklist and one label,
-// changes them, undoes, and leaves the checklist in the trash. Prints only
-// what it created itself and totals, never other notes.
+// changes them, attaches an image and takes it off again, undoes, and leaves
+// the checklist in the trash. Exports to a temporary folder it deletes at the
+// end. Prints only what it created itself and totals, never other notes.
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { makePng } from '../helpers.ts';
 
 const era = process.argv[2] === 'modern' ? 'modern' : 'legacy';
 const client = new Client({ name: 'superkeep-live', version: '1.0.0' }, { versionNegotiation: { mode: era === 'modern' ? { pin: '2026-07-28' } : 'legacy' } });
@@ -34,12 +39,13 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
   return { isError: !!r.isError, text, data: (r.structuredContent ?? {}) as Record<string, any>, ms: Date.now() - started };
 };
 
+const temp = await mkdtemp(join(tmpdir(), 'superkeep-live-'));
 const stamp = new Date().toISOString().slice(0, 16);
 const title = `SuperKeep live test ${stamp}`;
 const label = 'superkeep-live';
 try {
   const { tools } = await client.listTools();
-  check(tools.length === 14 && tools.some((t) => t.name === 'keep_login'), `${era} era, ${tools.length} tools`);
+  check(tools.length === 17 && tools.some((t) => t.name === 'keep_login'), `${era} era, ${tools.length} tools`);
 
   const o = await call('keep_overview', { refresh: true });
   check(!o.isError, `keep_overview (${o.ms} ms)`, JSON.stringify(o.data.totals));
@@ -89,6 +95,27 @@ try {
   const back = await call('keep_undo');
   check(back.data.notes?.[0]?.kind === 'list', 'keep_undo of a conversion');
 
+  const image = join(temp, 'superkeep-live.png');
+  await writeFile(image, makePng(120, 80));
+  const img = await call('keep_attach_image', { note: noteId, path: image });
+  check(img.data.status === 'done' && img.data.notes?.[0]?.attachments?.length === 1 && !img.data.warnings, `keep_attach_image (${img.ms} ms)`, img.isError ? img.text : (img.data.warnings?.join(' ') ?? ''));
+  const unImg = await call('keep_undo');
+  // A note without attachments has no attachments field.
+  check(unImg.data.status === 'done' && !unImg.data.notes?.[0]?.attachments, `keep_undo of an image (${unImg.ms} ms)`);
+
+  const v = await call('keep_versions', { note: id });
+  check(!v.isError && Array.isArray(v.data.versions), `keep_versions (${v.ms} ms)`, v.isError ? v.text : `${v.data.versions.length} versions`);
+  if (v.data.versions?.length) {
+    const one = await call('keep_versions', { note: id, revision: v.data.versions[0].revision });
+    check(!one.isError && one.data.kind === 'list' && Array.isArray(one.data.items), `keep_versions reads a version (${one.ms} ms)`, one.isError ? one.text : `${one.data.items.length} items`);
+  }
+
+  const folder = join(temp, 'export');
+  const ex = await call('keep_export', { folder, attachments: false, include_archived: false });
+  check(!ex.isError && ex.data.notes?.written === ex.data.notes?.total && ex.data.notes.total > 0, `keep_export (${ex.ms} ms)`, ex.isError ? ex.text : `${ex.data.notes.total} notes`);
+  const ex2 = await call('keep_export', { folder, attachments: false, include_archived: false });
+  check(!ex2.isError && ex2.data.notes?.written === 0, `keep_export again writes nothing new (${ex2.ms} ms)`);
+
   const t = await call('keep_update', { notes: [id, otherId, noteId], trashed: true });
   check(t.data.notes?.every((n: any) => n.trashed === true), 'keep_update trashed');
 
@@ -98,11 +125,12 @@ try {
   check(d2.data.status === 'done', 'keep_delete_label with the token');
 
   const h = await call('keep_history', { limit: 20 });
-  check(h.data.entries?.length >= 8, 'keep_history', `${h.data.entries?.length} entries`);
+  check(h.data.entries?.length >= 10, 'keep_history', `${h.data.entries?.length} entries`);
 } catch (err) {
   check(false, 'unexpected', (err as Error).message);
 } finally {
   await client.close();
+  await rm(temp, { recursive: true, force: true });
 }
 console.log(failures ? `\n${failures} failed` : '\nAll live checks passed.');
 process.exitCode = failures ? 1 : 0;

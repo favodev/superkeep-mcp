@@ -2,12 +2,18 @@
 // one level of indentation, like Keep.
 import type { NoteView } from '../protocol/model.ts';
 
-export function noteToMarkdown(v: NoteView, opts: { frontMatter?: boolean } = {}): string {
+/** Obsidian tags cannot hold spaces or most punctuation. */
+export const obsidianTag = (label: string) => label.trim().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_/-]/gu, '');
+
+export function noteToMarkdown(v: NoteView, opts: { frontMatter?: boolean; obsidian?: boolean } = {}): string {
   const lines: string[] = [];
   if (opts.frontMatter) {
     lines.push('---');
     lines.push(`id: ${v.id}`);
-    if (v.labels.length) lines.push(`labels: [${v.labels.map((l) => JSON.stringify(l)).join(', ')}]`);
+    if (v.labels.length && opts.obsidian) {
+      const tags = v.labels.map(obsidianTag).filter(Boolean);
+      if (tags.length) lines.push(`tags: [${tags.map((t) => JSON.stringify(t)).join(', ')}]`);
+    } else if (v.labels.length) lines.push(`labels: [${v.labels.map((l) => JSON.stringify(l)).join(', ')}]`);
     if (v.color !== 'DEFAULT') lines.push(`color: ${v.color.toLowerCase()}`);
     if (v.pinned) lines.push('pinned: true');
     if (v.archived) lines.push('archived: true');

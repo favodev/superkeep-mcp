@@ -87,7 +87,7 @@ export class Transport {
   }
 
   /** fetch with rate limiting and bounded retries. Returns the final response (any status). */
-  async request(url: string, init: RequestInit = {}): Promise<Response> {
+  async request(url: string, init: RequestInit = {}, opts: { timeoutMs?: number } = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (!headers.has('User-Agent')) headers.set('User-Agent', this.userAgent);
     let lastError: unknown;
@@ -95,7 +95,7 @@ export class Transport {
       await this.#acquire();
       let res: Response;
       try {
-        res = await this.#fetch(url, { ...init, headers, signal: AbortSignal.timeout(this.#timeoutMs) });
+        res = await this.#fetch(url, { ...init, headers, signal: AbortSignal.timeout(opts.timeoutMs ?? this.#timeoutMs) });
       } catch (err) {
         lastError = err;
         if (attempt + 1 < this.#maxAttempts) await this.#sleep(this.#backoff(attempt, null));

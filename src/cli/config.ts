@@ -8,6 +8,7 @@ export const TOOL_NAMES = [
   'keep_search',
   'keep_get',
   'keep_get_attachment',
+  'keep_attach_image',
   'keep_create',
   'keep_update',
   'keep_add_items',
@@ -17,6 +18,9 @@ export const TOOL_NAMES = [
   'keep_delete_label',
   'keep_history',
   'keep_undo',
+  'keep_versions',
+  'keep_export',
+  'keep_share',
   'keep_delete_permanently',
   'keep_empty_trash',
 ] as const;
@@ -72,6 +76,7 @@ export function parseServe(argv: string[], env: NodeJS.ProcessEnv = process.env)
   const enable = values.enable ? list(values.enable) : list([env.SUPERKEEP_ENABLE]);
   // Booleans for settings screens that cannot write a list (.mcpb user_config).
   if (truthy(env.SUPERKEEP_DANGER)) enable.push('danger');
+  if (truthy(env.SUPERKEEP_SHARING)) enable.push('sharing');
   const all = [...new Set([...toolsetNames, ...enable])];
   const unknown = all.filter((t) => !(TOOLSETS as readonly string[]).includes(t));
   if (unknown.length) throw new ConfigError(`Unknown toolset ${unknown.join(', ')}. Use: ${TOOLSETS.join(', ')}.`);

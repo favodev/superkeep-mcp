@@ -52,6 +52,24 @@ export function newItem(
   };
 }
 
+/**
+ * An image attachment, before its bytes are uploaded (verified 2026-12-05):
+ * Keep gives it a serverId, then api.uploadMedia sends the bytes, then Keep
+ * reads the text in it. The note must already have a serverId.
+ */
+export function newImageBlob(parent: RawNode, image: { mimetype: string; width: number; height: number; byteSize: number }): RawNode {
+  const now = keepTime();
+  return {
+    kind: 'notes#node',
+    id: newNodeId(),
+    type: 'BLOB',
+    parentId: parent.id,
+    parentServerId: parent.serverId ?? null,
+    timestamps: { kind: 'notes#timestamps', created: now, updated: now, trashed: EPOCH },
+    blob: { kind: 'notes#blob', type: 'IMAGE', mimetype: image.mimetype, width: image.width, height: image.height, byte_size: image.byteSize, extraction_status: 'PROCESSING_REQUESTED' },
+  };
+}
+
 export function newLabel(name: string): RawLabel {
   const now = keepTime();
   return { mainId: newLabelId(), name, timestamps: { kind: 'notes#timestamps', created: now, updated: now }, lastMerged: EPOCH };
@@ -63,6 +81,8 @@ export function newLabel(name: string): RawLabel {
  */
 export function patch(serverNode: RawNode, changes: Partial<RawNode>, opts: { userEdited?: boolean } = {}): RawNode {
   const copy = structuredClone(serverNode);
+  // Share requests are one-time orders: one Keep echoed back must never be sent again.
+  delete copy.shareRequests;
   const timestamps = { ...serverNode.timestamps, ...(changes.timestamps ?? {}) };
   Object.assign(copy, structuredClone(changes));
   const now = keepTime();

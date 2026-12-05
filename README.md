@@ -6,7 +6,7 @@
 [![CI](https://github.com/favodev/superkeep-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/favodev/superkeep-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-SuperKeep connects Claude, Codex, Cursor, VS Code and any other app that runs local MCP servers to your Google Keep. Ask in plain words and the AI searches, reads, writes and organizes your notes, checklists and labels. Every change can be undone.
+SuperKeep connects Claude, Codex, Cursor, VS Code and any other app that runs local MCP servers to your Google Keep. Ask in plain words and the AI searches, reads, writes and organizes your notes, checklists and labels, attaches images, brings back earlier versions and exports everything to files. Every change can be undone.
 
 ## What you can ask
 
@@ -16,6 +16,9 @@ SuperKeep connects Claude, Codex, Cursor, VS Code and any other app that runs lo
 - "What did the whiteboard photo I saved say?" It reads the text inside images.
 - "Rename the label 'work' to 'Office'."
 - "Make that note red… actually, undo that."
+- "Attach receipt.jpg from my Downloads folder to my 'Expenses' note."
+- "What did my packing list say last week, before I changed it?"
+- "Export all my notes to my Obsidian vault."
 
 Every tool and option is in the [tool reference](docs/tools.md).
 
@@ -72,12 +75,24 @@ SuperKeep runs on your computer, so the app must be able to start local MCP serv
 
 Ask the AI to **"connect my Google Keep"**. A browser window opens on Google's own sign-in page: sign in, accept, and the window closes by itself. SuperKeep never sees your password. If your app cannot open the window, run `npx superkeep-mcp login` in a terminal.
 
+## Export and backup
+
+Ask the AI to export your notes, or run it yourself:
+
+```bash
+npx superkeep-mcp export                      # Markdown, in "SuperKeep export" in your home folder
+npx superkeep-mcp export ~/Vault --format obsidian
+npx superkeep-mcp backup                      # everything, trash included, as JSON with attachments
+```
+
+Run the same command again to update the folder: only what changed is written. Notes that left Keep move to `_removed/`, and a backup keeps the old copy of every file that changed in `_history/`. Nothing is ever deleted.
+
 ## Privacy and safety
 
 - **Your data stays yours.** The token is kept in your system keychain and your notes in an encrypted local copy. No telemetry, no server of ours. See [PRIVACY.md](PRIVACY.md).
 - **Know what the token is.** Like Google's Android apps, it is not limited to Keep, and Google offers no way to narrow it. For the strongest isolation, use a second Google account and share with it only the notes the AI should see.
 - **Mistakes can be undone.** Every change is kept for 30 days, and large changes ask you first.
-- **You decide what the AI can touch:** read-only mode, labels it can read but never change, labels it never sees. In Claude Desktop they are in the extension's settings; elsewhere, `npx superkeep-mcp --help` lists them.
+- **You decide what the AI can touch:** read-only mode, labels it can read but never change, labels it never sees. Sharing notes with other people stays off until you turn it on, and even then it asks you every time. In Claude Desktop these are in the extension's settings; elsewhere, `npx superkeep-mcp --help` lists them.
 
 ## Good to know
 

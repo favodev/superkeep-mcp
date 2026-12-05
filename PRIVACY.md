@@ -7,12 +7,12 @@ SuperKeep runs on your computer. It has no server of its own, sends no telemetry
 | Service | Why |
 |---|---|
 | Google sign-in (`accounts.google.com`, `android.clients.google.com`) | To sign you in and get short-lived access tokens for Keep |
-| Google Keep (`www.googleapis.com`, `keep.google.com`) | To read and change your notes |
-| Google's image servers (`*.googleusercontent.com`) | To download an image or recording when the AI asks for one |
+| Google Keep (`www.googleapis.com`, `keep.google.com`, `notes-pa.googleapis.com`, `keep.usercontent.google.com`) | To read and change your notes, upload images you attach and read earlier versions of a note |
+| Google's image servers (`*.googleusercontent.com`) | To download an image or recording when the AI asks for one, or for an export |
 
 Google handles that data under [Google's privacy policy](https://policies.google.com/privacy).
 
-The AI app you connect SuperKeep to (Claude, Cursor, VS Code…) receives the notes the AI reads, under that app's own privacy policy. To keep notes away from the AI, use hidden labels (`SUPERKEEP_HIDE_LABELS`) or limit what it can change with read-only mode, protected labels or a scope label.
+The AI app you connect SuperKeep to (Claude, Cursor, VS Code…) receives the notes the AI reads, under that app's own privacy policy. When you share a note with someone, Google gives them the note and emails them about it. To keep notes away from the AI, use hidden labels (`SUPERKEEP_HIDE_LABELS`) or limit what it can change with read-only mode, protected labels or a scope label.
 
 ## What SuperKeep stores on your computer
 
@@ -22,6 +22,8 @@ The AI app you connect SuperKeep to (Claude, Cursor, VS Code…) receives the no
 | A copy of your notes, so search is fast and works offline | `cache.bin` in the data folder | Encrypted (AES-256-GCM) with a key kept in the keychain |
 | A journal of the changes made through SuperKeep, so they can be undone | `journal.jsonl` in the data folder | Encrypted with the same key; entries older than 30 days are removed (`SUPERKEEP_JOURNAL_DAYS`) |
 | Which accounts are signed in (email addresses only) | `accounts.json` in the data folder | Readable only by your user |
+
+Exports and backups are ordinary, unencrypted files in the folder you choose, so anyone who can open that folder can read them.
 
 The data folder is `%LOCALAPPDATA%\superkeep` on Windows, `~/Library/Application Support/superkeep` on macOS and `~/.local/state/superkeep` on Linux (or `SUPERKEEP_HOME` if set).
 

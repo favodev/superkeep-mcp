@@ -2,9 +2,11 @@
 import type { NoteView } from '../protocol/model.ts';
 import { fold } from '../store/search.ts';
 
-export const TOOLSETS = ['core', 'write', 'lists', 'labels', 'history', 'danger'] as const;
+export const TOOLSETS = ['core', 'write', 'lists', 'labels', 'history', 'export', 'sharing', 'danger'] as const;
 export type Toolset = (typeof TOOLSETS)[number];
-export const DEFAULT_TOOLSETS: Toolset[] = ['core', 'write', 'lists', 'labels', 'history'];
+export const DEFAULT_TOOLSETS: Toolset[] = ['core', 'write', 'lists', 'labels', 'history', 'export'];
+/** What read-only mode keeps: reading, and exporting to files (which never changes Keep). */
+export const READ_ONLY_TOOLSETS: Toolset[] = ['core', 'history', 'export'];
 
 export interface PolicyOptions {
   readOnly: boolean;
@@ -49,7 +51,7 @@ export class Policy {
 
   constructor(opts: Partial<PolicyOptions> = {}) {
     this.opts = { ...defaultPolicy(), ...opts };
-    if (this.opts.readOnly) this.opts.toolsets = this.opts.toolsets.filter((t) => t === 'core' || t === 'history');
+    if (this.opts.readOnly) this.opts.toolsets = this.opts.toolsets.filter((t) => READ_ONLY_TOOLSETS.includes(t));
   }
 
   /** A hidden note never reaches the model: not in search, get, resources or counts. */

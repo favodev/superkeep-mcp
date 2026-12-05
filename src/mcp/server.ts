@@ -15,6 +15,7 @@ import { registerPrompts } from './prompts.ts';
 import { registerResources } from './resources.ts';
 import { NOT_SIGNED_IN } from './results.ts';
 import type { ToolHost } from './tools/common.ts';
+import { registerExtraTools } from './tools/extra.ts';
 import { registerManageTools } from './tools/manage.ts';
 import { registerReadTools } from './tools/read.ts';
 import { registerWriteTools } from './tools/write.ts';
@@ -46,6 +47,7 @@ function registerTools(server: McpServer, svc: KeepService, app: AppContext, sha
   const host: ToolHost = { server, svc, policy: app.policy, ready, era, tokens: shared.tokens, cursors: shared.cursors, only: app.tools ? new Set(app.tools) : undefined };
   registerReadTools(host);
   registerWriteTools(host);
+  registerExtraTools(host);
   registerManageTools(host);
 }
 

@@ -2,7 +2,7 @@
 // The simulated server's state lives in a JSON file, saved after every call,
 // so the runner can check the result even if the client kills this process.
 //
-//   node --no-warnings test/evals/fake-server.ts <state.json>
+//   node --no-warnings test/evals/fake-server.ts <state.json> [--signed-out] [--revoked] [--enable sharing]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
@@ -10,12 +10,12 @@ import { describeAuthError } from '../../src/auth/google-auth.ts';
 import { AuthError } from '../../src/auth/provider.ts';
 import { buildServer, newShared, type AppContext } from '../../src/mcp/server.ts';
 import { SyncEngine } from '../../src/protocol/sync.ts';
-import { Policy } from '../../src/safety/policy.ts';
+import { DEFAULT_TOOLSETS, Policy, type Toolset } from '../../src/safety/policy.ts';
 import { KeepService } from '../../src/services/keep.ts';
 import { newKey } from '../../src/store/crypto.ts';
 import { Journal } from '../../src/store/journal.ts';
-import { FakeKeep } from '../fake-keep/fake-keep.ts';
-import { EVAL_ACCOUNT } from './seed.ts';
+import { FakeKeep, FakeMedia } from '../fake-keep/fake-keep.ts';
+import { EVAL_ACCOUNT, seedHistory } from './seed.ts';
 
 const file = process.argv[2]!;
 const fake = FakeKeep.fromJSON(JSON.parse(readFileSync(file, 'utf8')));
@@ -30,8 +30,12 @@ fake.changes = async (req) => {
   return res;
 };
 
-const policy = new Policy({ freshSeconds: 0 });
-const svc = new KeepService({ email: EVAL_ACCOUNT, engine: new SyncEngine(fake), policy, journal: new Journal(join(dirname(file), 'journal'), EVAL_ACCOUNT, newKey()) });
+// Uploads land in the saved state with the next sync; version history is seeded.
+const media = new FakeMedia(fake);
+seedHistory(fake, media);
+const enable = process.argv.flatMap((a, i) => (process.argv[i - 1] === '--enable' ? a.split(',') : [])) as Toolset[];
+const policy = new Policy({ freshSeconds: 0, toolsets: [...DEFAULT_TOOLSETS, ...enable] });
+const svc = new KeepService({ email: EVAL_ACCOUNT, engine: new SyncEngine(fake), policy, media, journal: new Journal(join(dirname(file), 'journal'), EVAL_ACCOUNT, newKey()) });
 await svc.init();
 // --signed-out: nobody is signed in yet; keep_login's sign-in window is
 // simulated and takes 5 s, longer than keep_login's first wait, like a person.

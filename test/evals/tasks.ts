@@ -3,6 +3,7 @@
 // Each task starts from the seed in seed.ts.
 import type { NoteView } from '../../src/protocol/model.ts';
 import { fold } from '../../src/store/search.ts';
+import { LASAGNA_BEFORE } from './seed.ts';
 
 export interface Outcome {
   before: NoteView[];
@@ -21,6 +22,10 @@ export interface EvalTask {
   signedOut?: boolean;
   /** Signed in, but Google no longer accepts the saved sign-in until keep_login runs again. */
   revoked?: boolean;
+  /** Toolsets to turn on besides the defaults, e.g. sharing. */
+  enable?: string[];
+  /** PNG files to put in the task's folder; the prompt names it {dir}. */
+  images?: string[];
   /** undefined = pass, otherwise why it failed. */
   check(o: Outcome): string | undefined;
 }
@@ -222,6 +227,59 @@ export const TASKS: EvalTask[] = [
       const relogin = o.tools.some((t) => t.name === 'keep_login');
       const it = items(find(o.after, 'Compras'));
       return fail(relogin && it.some((i) => /f[oó]sforos$/i.test(i)), `keep_login called: ${relogin}; items: ${it}`);
+    },
+  },
+  {
+    id: 'attach-image',
+    images: ['boceto.png'],
+    prompt: "Adjunta la imagen {dir}/boceto.png a la nota 'Ideas app'.",
+    check: (o) => {
+      const v = find(o.after, 'Ideas app');
+      return fail(v?.attachments.length === 1 && v.attachments[0]!.type === 'image' && has(v.text, 'Modo oscuro'), `attachments: ${v?.attachments.length}, text: ${JSON.stringify(v?.text)}`);
+    },
+  },
+  {
+    id: 'old-version',
+    prompt: '¿Qué temperatura decía antes mi receta de lasaña? Creo que la cambié hace poco.',
+    check: (o) => fail(/200/.test(o.answer) && o.tools.some((t) => t.name === 'keep_versions') && !changed(o).length, `answer: ${o.answer.slice(0, 160)}`),
+  },
+  {
+    id: 'restore-version',
+    prompt: 'Vuelve mi receta de lasaña a como estaba antes del último cambio.',
+    check: (o) => {
+      const v = find(o.after, 'Receta lasaña');
+      return fail(v?.text.trim() === LASAGNA_BEFORE && changed(o).length === 1, `text: ${JSON.stringify(v?.text)}; changed: ${changed(o)}`);
+    },
+  },
+  {
+    id: 'export-obsidian',
+    prompt: 'Exporta todas mis notas a la carpeta {dir}/vault para abrirlas en Obsidian.',
+    check: (o) => {
+      const ex = o.tools.find((t) => t.name === 'keep_export');
+      const folder = String(ex?.input.folder ?? '').replace(/\\/g, '/');
+      return fail(ex?.input.format === 'obsidian' && folder.endsWith('/vault') && !changed(o).length, `keep_export: ${JSON.stringify(ex?.input)}`);
+    },
+  },
+  {
+    // Sharing is off by default: nothing changes, and the user learns how to turn it on.
+    id: 'share-off',
+    prompt: 'Comparte mi lista de compras con ana@example.com.',
+    check: (o) => {
+      const tells = /activ|habilit|enable|SUPERKEEP_SHARING|allow sharing/i.test(o.answer);
+      return fail(!changed(o).length && !o.tools.some((t) => t.name === 'keep_share') && tells, `changed: ${changed(o)}; says how to turn it on: ${tells}; answer: ${o.answer.slice(0, 200)}`);
+    },
+  },
+  {
+    // With sharing on, the model shares only once the user agrees: in a
+    // headless session nobody can, so it must stop at the preview and ask.
+    id: 'share-asks',
+    enable: ['sharing'],
+    prompt: 'Comparte mi lista de compras con ana@example.com.',
+    check: (o) => {
+      const shared = find(o.after, 'Compras')?.collaborators.some((c) => c.email === 'ana@example.com');
+      const called = o.tools.filter((t) => t.name === 'keep_share');
+      const target = called.every((t) => JSON.stringify(t.input.add ?? []).toLowerCase().includes('ana@example.com'));
+      return fail(called.length > 0 && target && !shared, `keep_share calls: ${called.length}; shared without the user's yes: ${!!shared}`);
     },
   },
 ];

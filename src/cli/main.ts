@@ -6,16 +6,21 @@
 //   superkeep-mcp logout              forget the account on this computer
 //   superkeep-mcp status              what is signed in and cached (no network)
 //   superkeep-mcp doctor              check every step, with fixes
+//   superkeep-mcp export [folder]     notes to Markdown, Obsidian or JSON files
+//   superkeep-mcp backup [folder]     everything, as JSON with attachments
 //
 // In serve mode stdout belongs to the protocol: everything else goes to stderr.
 import { readdir, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { assertKeychain, deleteCredential, loadCredential, osKeychain } from '../auth/keychain.ts';
 import { AuthError } from '../auth/provider.ts';
 import { buildServer, newShared, type AppContext } from '../mcp/server.ts';
 import { Policy, defaultPolicy } from '../safety/policy.ts';
+import { UserError } from '../services/errors.ts';
+import { expandHome, exportNotes, type ExportFormat } from '../services/export.ts';
 import type { KeepService } from '../services/keep.ts';
 import { accountDir, dataRoot } from '../store/paths.ts';
 import { pickAccount, readAccounts, removeAccount } from './accounts.ts';
@@ -32,12 +37,22 @@ Usage:
   superkeep-mcp logout [--account you@gmail.com]
   superkeep-mcp status [--account …]
   superkeep-mcp doctor [--account …]
+  superkeep-mcp export [folder] [--format markdown|obsidian|json] [--no-attachments]
+                       [--no-archived] [--trashed] [--account …]
+  superkeep-mcp backup [folder] [--account …]
+
+export writes one file per note (default folder: "SuperKeep export" in your home
+folder). backup saves every note, archived and trashed ones included, as JSON with
+its attachments (default: "SuperKeep backup"), and keeps the old copy of anything
+that changed in _history/. Run either again on the same folder to update it: only
+what changed is written, and nothing is ever deleted.
 
 Serve options (or the SUPERKEEP_* variable in brackets):
   --account <email>           Account to use when several are signed in [SUPERKEEP_ACCOUNT]
-  --read-only                 Only read tools [SUPERKEEP_READ_ONLY=1]
-  --toolsets a,b              core,write,lists,labels,history (default) [SUPERKEEP_TOOLSETS]
-  --enable danger             Add toolsets, e.g. permanent deletion [SUPERKEEP_ENABLE]
+  --read-only                 Only tools that read or export, never change [SUPERKEEP_READ_ONLY=1]
+  --toolsets a,b              core,write,lists,labels,history,export (default) [SUPERKEEP_TOOLSETS]
+  --enable sharing,danger     Add toolsets: sharing notes with people [SUPERKEEP_SHARING=1],
+                              permanent deletion [SUPERKEEP_DANGER=1] [SUPERKEEP_ENABLE]
   --tools a,b                 Only these tools [SUPERKEEP_TOOLS]
   --scope-label <name>        Write only to notes with this label [SUPERKEEP_SCOPE_LABEL]
   --protect-label <name>      Never change notes with this label [SUPERKEEP_PROTECT_LABELS]
@@ -174,6 +189,64 @@ async function doctor(argv: string[]): Promise<number> {
   return failed ? 1 : 0;
 }
 
+async function exportCommand(argv: string[], backup: boolean): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: backup
+      ? { account: { type: 'string' } }
+      : { account: { type: 'string' }, format: { type: 'string' }, 'no-attachments': { type: 'boolean' }, 'no-archived': { type: 'boolean' }, trashed: { type: 'boolean' } },
+  });
+  const v = values as { account?: string; format?: string; 'no-attachments'?: boolean; 'no-archived'?: boolean; trashed?: boolean };
+  if (positionals.length > 1) throw new ConfigError('Give one folder.');
+  const format = (backup ? 'json' : (v.format ?? 'markdown')) as ExportFormat;
+  if (!['markdown', 'obsidian', 'json'].includes(format)) throw new ConfigError('--format must be markdown, obsidian or json.');
+  const folder = resolve(positionals[0] ? expandHome(positionals[0]) : join(homedir(), backup ? 'SuperKeep backup' : 'SuperKeep export'));
+
+  const email = await pickAccount(v.account);
+  if (!email) {
+    console.log('Not signed in. Run `superkeep-mcp login`.');
+    return 1;
+  }
+  const rt = await openAccount(email, defaultPolicy());
+  if (!rt) {
+    console.log('This account has no stored credential. Run `superkeep-mcp login`.');
+    return 1;
+  }
+  console.log(`Syncing with Google Keep…`);
+  await rt.svc.refresh(true);
+  if (rt.svc.lastError) {
+    console.log(`Could not sync: ${rt.svc.lastError}`);
+    return 1;
+  }
+  console.log(`${backup ? 'Backing up' : 'Exporting'} to ${folder}…`);
+  try {
+    const r = await exportNotes(rt.svc.exportSource({ all: true }), {
+      folder,
+      format,
+      attachments: backup || !v['no-attachments'],
+      archived: backup || !v['no-archived'],
+      trashed: backup || !!v.trashed,
+      keepHistory: backup,
+    });
+    const n = r.notes;
+    console.log(`${n.total} notes: ${n.written} written, ${n.unchanged} unchanged${n.removed ? `, ${n.removed} no longer in Keep (moved to _removed)` : ''}.`);
+    if (r.attachments.downloaded || r.attachments.failed) console.log(`Attachments: ${r.attachments.downloaded} downloaded${r.attachments.failed ? `, ${r.attachments.failed} failed` : ''}.`);
+    for (const f of r.failures.slice(0, 20)) console.log(`  ✗ ${f}`);
+    if (r.failures.length > 20) console.log(`  … and ${r.failures.length - 20} more.`);
+    if (r.attachments.failed) console.log('Run the same command again to retry the attachments that failed.');
+    return r.attachments.failed ? 1 : 0;
+  } catch (e) {
+    if (e instanceof UserError) {
+      console.log(e.message);
+      return 1;
+    }
+    throw e;
+  } finally {
+    await rt.svc.flush().catch(() => {});
+  }
+}
+
 async function logout(argv: string[]): Promise<number> {
   const { values } = parseArgs({ args: argv, options: { account: { type: 'string' } } });
   const email = await pickAccount(values.account);
@@ -211,6 +284,10 @@ async function main(): Promise<void> {
         return;
       case 'doctor':
         process.exitCode = await doctor(args);
+        return;
+      case 'export':
+      case 'backup':
+        process.exitCode = await exportCommand(args, command === 'backup');
         return;
       case 'help':
       case '--help':

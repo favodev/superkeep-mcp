@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   COLORS,
   deleteForeverPatch,
+  newImageBlob,
   newItem,
   newLabel,
   newTopLevel,
@@ -23,21 +24,35 @@ import {
   type RawNode,
   type SyncEngine,
 } from '../protocol/index.ts';
-import { sizedMediaLink, type MediaSize } from '../protocol/api.ts';
+import { sizedMediaLink, type MediaSize, type RevisionPage } from '../protocol/api.ts';
+import type { RawBlob } from '../protocol/raw.ts';
 import { EPOCH, isSet, keepTime } from '../protocol/time.ts';
 import type { Policy } from '../safety/policy.ts';
 import type { Journal, JournalEntry } from '../store/journal.ts';
 import { fold } from '../store/search.ts';
 import type { SnapshotStore } from '../store/snapshot.ts';
 import { UserError, needsSignIn } from './errors.ts';
+import type { ExportSource } from './export.ts';
+import type { ImageFile } from './image.ts';
 import { runSearch, type SearchParams } from './query.ts';
 import { candidate, resolveItem, resolveNote } from './resolve.ts';
+import { versionFromHtml, type VersionContent } from './revision-html.ts';
 import { applyTextChange, type TextChange } from './text.ts';
 import { ViewCache } from './views.ts';
 
 export interface MediaClient {
   mediaLink(noteServerId: string, blobServerId: string, drawingId?: string): Promise<string>;
   download(link: string, maxBytes?: number): Promise<{ bytes: Buffer; contentType: string }>;
+  uploadMedia?(noteServerId: string, blobServerId: string, bytes: Buffer, mimetype: string): Promise<RawBlob | undefined>;
+  revisions?(noteServerId: string, opts?: { pageSize?: number; pageToken?: string }): Promise<RevisionPage>;
+  revisionHtml?(noteServerId: string, revision: string): Promise<string>;
+}
+
+export interface VersionInfo {
+  revision: string;
+  at: string | undefined;
+  /** Names of the people whose edits make up this version. */
+  by: string[];
 }
 
 export interface KeepServiceDeps {
@@ -110,6 +125,7 @@ interface Plan {
   notes: string[];
   verify?: (() => string[]) | undefined;
   details?: Record<string, unknown> | undefined;
+  shared?: JournalEntry['shared'];
 }
 
 const MAX_LABELS = 50;
@@ -247,8 +263,11 @@ export class KeepService {
   /** Download an attachment (image, drawing snapshot or audio). */
   /** An attachment's bytes. Images and drawings come resized by Google unless size is "original". */
   async attachment(ref: string, attachmentId: string | undefined, size: MediaSize = 'standard', maxBytes = 10 * 1024 * 1024) {
+    return this.#download(this.resolve(ref), attachmentId, size, maxBytes);
+  }
+
+  async #download(view: NoteView, attachmentId: string | undefined, size: MediaSize, maxBytes: number) {
     if (!this.#media) throw new UserError('unsupported', 'Attachments are not available in this mode.');
-    const view = this.resolve(ref);
     const att = attachmentId ? view.attachments.find((a) => a.id === attachmentId) : view.attachments[0];
     if (!att) throw new UserError('not_found', attachmentId ? `Attachment ${attachmentId} is not in this note.` : 'This note has no attachments.', { attachments: view.attachments });
     const note = this.engine.get(view.id);
@@ -264,6 +283,25 @@ export class KeepService {
       }
     }
     return { view, attachment: att, ...(await this.#media.download(link, maxBytes)), resized: false };
+  }
+
+  /**
+   * What an export reads. The model gets the notes it may see; `all` (the
+   * user's own backup from the terminal) includes hidden ones too.
+   */
+  exportSource(opts: { all?: boolean } = {}): ExportSource {
+    const notes = opts.all ? [...this.views.views.values()] : this.visible();
+    return {
+      account: this.email,
+      notes,
+      raw: (id) => ({ note: this.engine.get(id), children: this.engine.children(id) }),
+      attachment: async (noteId, attachmentId) => {
+        const view = this.views.get(noteId);
+        if (!view) throw new UserError('not_found', `Note ${noteId} is no longer in Keep.`);
+        const got = await this.#download(view, attachmentId, 'original', 50 * 1024 * 1024);
+        return { bytes: got.bytes, contentType: got.contentType };
+      },
+    };
   }
 
   // ----------------------------------------------------------------- writes
@@ -365,6 +403,7 @@ export class KeepService {
         before,
         created: plan.created,
         labelsBefore,
+        ...(plan.shared ? { shared: plan.shared } : {}),
       };
       for (const id of plan.created) this.#createdByServer.add(id);
       await this.#journal?.append(entry);
@@ -906,6 +945,169 @@ export class KeepService {
     });
   }
 
+  // ------------------------------------------- images, versions and sharing
+
+  /** Collaborators other than this account. */
+  #othersOn(view: NoteView): string[] {
+    const me = this.email.toLowerCase();
+    return view.collaborators.map((c) => c.email).filter((e) => e.toLowerCase() !== me);
+  }
+
+  /**
+   * Attach an image. The attachment is created first, so Keep gives it a
+   * serverId; then the bytes go up. When the upload fails, the empty
+   * attachment is removed again, so the note never shows a broken image.
+   */
+  async attachImage(ref: string, image: ImageFile, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+    const media = this.#media;
+    if (!media?.uploadMedia) throw new UserError('unsupported', 'Attaching images is not available in this mode.');
+    if (this.policy.opts.readOnly) throw new UserError('read_only', 'SuperKeep is running in read-only mode.');
+    return this.engine.exclusive(async () => {
+      this.views.update(this.engine.state, await this.engine.syncUnlocked());
+      const view = this.#writable(ref);
+      const title = view.title || '(untitled)';
+      if (view.trashed) throw new UserError('invalid', `"${title}" is in the trash. Restore it first (keep_update with trashed: false).`);
+      const others = this.#othersOn(view);
+      this.#requireConfirm(others.length > 0, opts.confirmed, { note: candidate(view), sharedWith: others }, `"${title}" is shared with ${others.join(', ')}: they will see the image too.`);
+      const note = this.#raw(view.id);
+      if (!note.serverId) throw new UserError('not_saved', 'Keep has not finished saving this note yet. Try again in a moment.');
+      const blob = newImageBlob(note, { mimetype: image.mimetype, width: image.width, height: image.height, byteSize: image.bytes.length });
+
+      // Removes the attachment when the image did not make it, so no broken image stays behind.
+      const removeEmpty = async () => {
+        try {
+          const delta = await this.engine.syncUnlocked();
+          this.views.update(this.engine.state, delta);
+          const left = this.engine.get(blob.id);
+          if (left) this.views.update(this.engine.state, (await this.engine.writeUnlocked([deleteForeverPatch(left)])).delta);
+        } catch {
+          // The next sync shows it; keep_undo of nothing is needed: the journal has no entry.
+        }
+      };
+      try {
+        const created = await this.engine.writeUnlocked([blob]);
+        this.views.update(this.engine.state, created.delta);
+        if (created.failed.length) throw new UserError('not_saved', `Keep did not create the attachment (${created.failed.map((f) => f.status).join(', ')}). Nothing changed.`);
+      } catch (err) {
+        await removeEmpty();
+        if (err instanceof UserError) throw err;
+        throw new UserError('not_saved', `Could not reach Keep to add the image (${err instanceof Error ? err.message : String(err)}). Nothing was added.`);
+      }
+      const stored = this.engine.get(blob.id);
+      try {
+        if (!stored?.serverId) throw new Error('Keep gave the attachment no id');
+        await media.uploadMedia!(note.serverId, stored.serverId, image.bytes, image.mimetype);
+      } catch (err) {
+        await removeEmpty();
+        throw new UserError('not_saved', `Keep did not accept the image (${err instanceof Error ? err.message : String(err)}). Nothing was added.`);
+      }
+      this.views.update(this.engine.state, await this.engine.syncUnlocked());
+      const after = this.engine.get(blob.id);
+      const warnings = after?.blob?.is_uploaded === false ? ['Keep has the image but has not finished processing it; it shows up in the note in a moment.'] : [];
+      const entry: JournalEntry = {
+        id: newEntryId(),
+        at: new Date(this.#now()).toISOString(),
+        tool: 'keep_attach_image',
+        summary: `Attached an image to "${title}"`,
+        noteIds: [view.id],
+        before: [],
+        created: [blob.id],
+      };
+      this.#createdByServer.add(blob.id);
+      await this.#journal?.append(entry);
+      this.#scheduleSave();
+      const notes = [this.views.get(view.id)].filter((v): v is NoteView => !!v);
+      this.markSeen(notes);
+      return {
+        journalId: this.#journal ? entry.id : undefined,
+        summary: entry.summary,
+        notes,
+        warnings,
+        details: { attachment: blob.id, type: image.mimetype, width: image.width, height: image.height, bytes: image.bytes.length },
+      };
+    });
+  }
+
+  #historyNote(ref: string): { view: NoteView; serverId: string } {
+    const view = this.resolve(ref);
+    const serverId = this.engine.get(view.id)?.serverId;
+    if (!serverId) throw new UserError('not_found', 'Keep has not saved this note yet, so it has no versions.');
+    return { view, serverId };
+  }
+
+  /** Keep's own version history of a note (edits from every app and device), newest first. */
+  async versions(ref: string, limit = 20): Promise<{ view: NoteView; versions: VersionInfo[]; more: boolean }> {
+    if (!this.#media?.revisions) throw new UserError('unsupported', 'Version history is not available in this mode.');
+    await this.refresh();
+    const { view, serverId } = this.#historyNote(ref);
+    const page = await this.#media.revisions(serverId, { pageSize: Math.min(Math.max(limit, 1), 50) });
+    const names = new Map((page.contributors ?? []).map((c) => [String(c.id), c.name ?? 'unknown']));
+    const versions = (page.revisionTiles ?? [])
+      .filter((t) => t.revision !== undefined && t.revision !== null)
+      .map((t) => ({ revision: String(t.revision), at: typeof t.timestamp === 'string' ? t.timestamp : undefined, by: (t.contributorIds ?? []).map((id) => names.get(String(id)) ?? 'unknown') }));
+    return { view, versions, more: !!page.nextPageToken };
+  }
+
+  /** The content of one past version. Keep's export has no title and no checked state for list items. */
+  async version(ref: string, revision: string): Promise<{ view: NoteView; revision: string; content: VersionContent }> {
+    if (!this.#media?.revisionHtml) throw new UserError('unsupported', 'Version history is not available in this mode.');
+    if (!/^\d+$/.test(revision)) throw new UserError('invalid', `"${revision}" is not a version number. keep_versions lists them.`);
+    await this.refresh();
+    const { view, serverId } = this.#historyNote(ref);
+    const html = await this.#media.revisionHtml(serverId, revision);
+    return { view, revision, content: versionFromHtml(html) };
+  }
+
+  /**
+   * Add or remove people on a note. Always asks first: sharing sends the note
+   * to someone else's Keep, and Google emails them about it.
+   */
+  async share(ref: string, change: { add?: string[] | undefined; remove?: string[] | undefined }, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+    const norm = (list: string[] | undefined) => [...new Set((list ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    const add = norm(change.add);
+    const remove = norm(change.remove);
+    if (!add.length && !remove.length) throw new UserError('invalid', 'Give the emails to add or to remove.');
+    const bad = [...add, ...remove].filter((e) => !SHARE_EMAIL.test(e));
+    if (bad.length) throw new UserError('invalid', `Not an email address: ${bad.join(', ')}.`);
+    const both = add.filter((e) => remove.includes(e));
+    if (both.length) throw new UserError('invalid', `${both.join(', ')} is both added and removed.`);
+    if (add.includes(this.email.toLowerCase()) || remove.includes(this.email.toLowerCase())) throw new UserError('invalid', 'That is this account itself.');
+    return this.#mutate('keep_share', () => {
+      const view = this.#writable(ref);
+      const title = view.title || '(untitled)';
+      if (view.trashed) throw new UserError('invalid', `"${title}" is in the trash. Restore it first (keep_update with trashed: false).`);
+      const current = new Map(view.collaborators.map((c) => [c.email.toLowerCase(), c.role]));
+      const toAdd = add.filter((e) => !current.has(e));
+      const toRemove = remove.filter((e) => current.has(e));
+      const owner = toRemove.find((e) => current.get(e) === 'owner');
+      if (owner) throw new UserError('invalid', `${owner} owns this note and cannot be removed from it.`);
+      const skipped = [...add.filter((e) => current.has(e)).map((e) => `${e} already has it`), ...remove.filter((e) => !current.has(e)).map((e) => `${e} did not have it`)];
+      if (!toAdd.length && !toRemove.length) return { summary: skipped.join('; '), nodes: [], created: [], notes: [view.id] };
+      const what = [toAdd.length ? `share with ${toAdd.join(', ')}` : '', toRemove.length ? `stop sharing with ${toRemove.join(', ')}` : ''].filter(Boolean).join(' and ');
+      this.#requireConfirm(
+        true,
+        opts.confirmed,
+        { note: candidate(view), add: toAdd, remove: toRemove },
+        `This will ${what} "${title}".${toAdd.length ? ' They get the note in their Keep, can edit it, and Google emails them about it.' : ''}`,
+      );
+      return {
+        summary: `${what[0]!.toUpperCase()}${what.slice(1)}: "${title}"`,
+        nodes: [patch(this.#raw(view.id), { shareRequests: [...toAdd.map((email) => ({ email, type: 'WR' as const })), ...toRemove.map((email) => ({ email, type: 'RM' as const }))] })],
+        created: [],
+        notes: [view.id],
+        details: skipped.length ? { skipped } : undefined,
+        shared: { added: toAdd, removed: toRemove },
+        verify: () => {
+          const now = new Set((this.views.get(view.id)?.collaborators ?? []).map((c) => c.email.toLowerCase()));
+          return [
+            ...toAdd.filter((e) => !now.has(e)).map((e) => `Keep has not listed ${e} yet. Google may still be processing the invitation; check with keep_get in a moment.`),
+            ...toRemove.filter((e) => now.has(e)).map((e) => `Keep still lists ${e}. Check with keep_get in a moment.`),
+          ];
+        },
+      };
+    });
+  }
+
   // ---------------------------------------------------------------- history
 
   async history(limit = 20) {
@@ -920,7 +1122,10 @@ export class KeepService {
   async undo(id?: string): Promise<MutationResult> {
     if (!this.#journal) throw new UserError('unsupported', 'Undo needs the journal, which is off.');
     const entries = await this.#journal.entries();
-    const entry = id ? entries.find((e) => e.id === id) : [...entries].reverse().find((e) => !e.undone && !e.undoOf);
+    // By default the latest change that is not itself an undo: undoing twice
+    // reverts two changes, it does not redo the first one. Journals written
+    // before undo entries carried undoOf are told apart by their tool.
+    const entry = id ? entries.find((e) => e.id === id) : [...entries].reverse().find((e) => !e.undone && !e.undoOf && e.tool !== 'keep_undo');
     if (!entry) throw new UserError('not_found', id ? `No journal entry ${id} (entries are kept ${this.policy.opts.journalDays} days).` : 'There is nothing to undo.');
     if (entry.undone) throw new UserError('invalid', `Entry ${entry.id} was already undone.`);
     if (entry.tool === 'keep_delete_permanently' || entry.tool === 'keep_empty_trash') throw new UserError('unsupported', 'Notes deleted forever cannot be restored.');
@@ -933,6 +1138,20 @@ export class KeepService {
       const recreated: { item: RawNode; superId: string | null | undefined }[] = [];
       for (const before of entry.before) {
         const current = this.engine.get(before.id);
+        if (current && entry.tool === 'keep_share') {
+          // Only the people this change touched go back: whoever it added is
+          // removed, whoever it removed is invited again. Never the owner or
+          // this account, and never people added since by other means.
+          const me = this.email.toLowerCase();
+          const people = (n: RawNode) => new Set((n.roleInfo ?? []).filter((r) => r.role !== 'O').map((r) => r.email?.toLowerCase()).filter((e): e is string => !!e && e !== me));
+          const now = people(current);
+          const was = people(before);
+          const added = entry.shared?.added ?? [...now].filter((e) => !was.has(e));
+          const removed = entry.shared?.removed ?? [...was].filter((e) => !now.has(e));
+          const requests = [...added.filter((e) => now.has(e)).map((email) => ({ email, type: 'RM' as const })), ...removed.filter((e) => !now.has(e)).map((email) => ({ email, type: 'WR' as const }))];
+          if (requests.length) nodes.push(patch(current, { shareRequests: requests }));
+          continue;
+        }
         if (current) {
           nodes.push(patch(current, restorableFields(before)));
           continue;
@@ -1002,6 +1221,8 @@ export class KeepService {
 // ------------------------------------------------------------------ helpers
 
 const newEntryId = () => randomBytes(4).toString('hex');
+
+const SHARE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function checkColor(color: string) {
   if (!(COLORS as readonly string[]).includes(color.toUpperCase())) throw new UserError('invalid', `Unknown color "${color}". Use one of: ${COLORS.join(', ').toLowerCase()}.`);

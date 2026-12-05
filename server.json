@@ -10,24 +10,25 @@
     "url": "https://github.com/favodev/superkeep-mcp",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "superkeep-mcp",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         { "name": "SUPERKEEP_ACCOUNT", "description": "Account to use when several are signed in", "isRequired": false, "format": "string", "isSecret": false },
-        { "name": "SUPERKEEP_READ_ONLY", "description": "true: only read tools", "isRequired": false, "format": "boolean", "isSecret": false },
-        { "name": "SUPERKEEP_ENABLE", "description": "Extra toolsets, e.g. danger", "isRequired": false, "format": "string", "isSecret": false },
+        { "name": "SUPERKEEP_READ_ONLY", "description": "true: only tools that read or export, never change", "isRequired": false, "format": "boolean", "isSecret": false },
+        { "name": "SUPERKEEP_ENABLE", "description": "Extra toolsets: sharing, danger", "isRequired": false, "format": "string", "isSecret": false },
         { "name": "SUPERKEEP_PROTECT_LABELS", "description": "Comma-separated labels the AI may read but never change", "isRequired": false, "format": "string", "isSecret": false },
         { "name": "SUPERKEEP_HIDE_LABELS", "description": "Comma-separated labels the AI never sees", "isRequired": false, "format": "string", "isSecret": false },
         { "name": "SUPERKEEP_SCOPE_LABEL", "description": "If set, the AI may only change notes with this label or notes it created", "isRequired": false, "format": "string", "isSecret": false },
         { "name": "SUPERKEEP_HIDE_SHARED", "description": "true: hide notes owned by other people instead of flagging them as untrusted", "isRequired": false, "format": "boolean", "isSecret": false },
         { "name": "SUPERKEEP_CONFIRM_THRESHOLD", "description": "Notes or checklist items changed in one go before the AI must ask (default 10)", "isRequired": false, "format": "number", "isSecret": false },
+        { "name": "SUPERKEEP_SHARING", "description": "true: add the tool that shares notes with other people (it always asks first)", "isRequired": false, "format": "boolean", "isSecret": false },
         { "name": "SUPERKEEP_DANGER", "description": "true: add the tools that delete notes forever and empty the trash (they always ask first)", "isRequired": false, "format": "boolean", "isSecret": false }
       ]
     }

@@ -4,6 +4,24 @@ All notable changes to SuperKeep are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Tools
+
+- `keep_attach_image`: attach a PNG, JPEG, GIF or WebP file from your computer to a note (up to 10 MB, a limit of SuperKeep). Keep reads the text in it, and `keep_undo` takes it off again.
+- `keep_versions`: Keep's own version history of a note, with edits from every app and device, and the text or items of any past version.
+- `keep_export`: save notes as Markdown, Markdown for Obsidian (labels as tags) or JSON, with their attachments. Running it again only writes what changed; nothing is ever deleted.
+- `keep_share`: add people to a note or remove them. Off unless enabled (`--enable sharing`, or the "Allow sharing notes" setting in Claude Desktop), always asks first, and `keep_undo` reverts it.
+
+### Also
+
+- `superkeep-mcp export [folder]` and `superkeep-mcp backup [folder]` in the terminal. A backup saves every note, archived and trashed ones included, as JSON with its attachments, and keeps the old copy of every file that changed.
+- Read-only mode keeps `keep_versions` and `keep_export`: neither changes your notes.
+
+### Fixed
+
+- Undoing twice in a row, or `keep_undo` with `count`, put back the change just undone instead of undoing the one before it.
+
 ## [0.1.0]
 
 First public release.

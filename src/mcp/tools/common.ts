@@ -36,7 +36,8 @@ export function defineTool<I extends z.ZodObject, O extends z.ZodObject>(
 ): void {
   if (!host.policy.enabled(toolset)) return;
   if (host.only && !host.only.has(name)) return;
-  if (host.policy.opts.readOnly && !config.annotations.readOnlyHint) return;
+  // Read-only mode: nothing that changes Keep. An export only writes local files.
+  if (host.policy.opts.readOnly && !config.annotations.readOnlyHint && toolset !== 'export') return;
   host.server.registerTool(
     name,
     {

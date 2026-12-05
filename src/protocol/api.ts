@@ -2,11 +2,29 @@
 // Knows nothing about MCP, caches or users; see sync.ts for the engine.
 import { KeepHttpError, Transport, ensureOk } from './http.ts';
 import { newSessionId } from './ids.ts';
-import type { ChangesResponse, RawLabel, RawNode } from './raw.ts';
+import type { ChangesResponse, RawBlob, RawLabel, RawNode } from './raw.ts';
 import { keepTime } from './time.ts';
 
 export const CHANGES_URL = 'https://www.googleapis.com/notes/v1/changes';
 export const MEDIA_URL = 'https://keep.google.com/media/v2/';
+export const UPLOAD_URL = 'https://notes-pa.googleapis.com/upload/notes/v1/media/';
+export const REVISIONS_URL = 'https://notes-pa.googleapis.com/notes/v1/revisions/listtiles/';
+export const EXPORT_URL = 'https://keep.usercontent.google.com/u/0/download/export/';
+
+/** One entry of a note's version history. Close edits come grouped in one tile. */
+export interface RevisionTile {
+  revision?: string;
+  timestamp?: string;
+  contributorIds?: string[];
+  [key: string]: unknown;
+}
+
+export interface RevisionPage {
+  revisionTiles?: RevisionTile[];
+  contributors?: { id?: string; name?: string; [key: string]: unknown }[];
+  nextPageToken?: string;
+  [key: string]: unknown;
+}
 
 /** standard: 1568 px on the longest side, what models see best; small: 800 px; original: as uploaded. */
 export type MediaSize = 'standard' | 'small' | 'original';
@@ -88,12 +106,12 @@ export class KeepApi {
   }
 
   /** One authorized request; retries once with a fresh token on 401. */
-  async #authorized(url: string, init: RequestInit): Promise<Response> {
+  async #authorized(url: string, init: RequestInit, opts: { timeoutMs?: number } = {}): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       const token = await this.#tokens.accessToken();
       const headers = new Headers(init.headers);
       headers.set('Authorization', `OAuth ${token}`);
-      const res = await this.#transport.request(url, { ...init, headers });
+      const res = await this.#transport.request(url, { ...init, headers }, opts);
       if (res.status !== 401 || attempt > 0) return res;
       await res.body?.cancel().catch(() => {});
       this.#tokens.invalidate();
@@ -138,5 +156,51 @@ export class KeepApi {
     const bytes = Buffer.from(await res.arrayBuffer());
     if (bytes.length > maxBytes) throw new KeepHttpError(`Attachment too large (${bytes.length} bytes)`, 413);
     return { bytes, contentType: res.headers.get('content-type') ?? 'application/octet-stream' };
+  }
+
+  /**
+   * Upload the bytes of an image to a BLOB node that already exists on the
+   * server (verified 2026-12-04): a resumable session on notes-pa, then one PUT
+   * to the Location it returns, which needs no token. Returns Keep's blob.
+   */
+  async uploadMedia(noteServerId: string, blobServerId: string, bytes: Buffer, mimetype: string): Promise<RawBlob | undefined> {
+    const start = await this.#authorized(`${UPLOAD_URL}${encodeURIComponent(blobServerId)}?uploadType=resumable&noteId=${encodeURIComponent(noteServerId)}`, { method: 'POST' });
+    const location = start.headers.get('location');
+    await start.body?.cancel().catch(() => {});
+    if (!location) throw new KeepHttpError(`Image upload could not start (HTTP ${start.status})`, start.status);
+    let target: URL;
+    try {
+      target = new URL(location);
+    } catch {
+      throw new KeepHttpError('Image upload could not start: Keep sent an invalid upload address', 502);
+    }
+    // The bytes only ever go back to Google.
+    if (target.protocol !== 'https:' || !(target.hostname === 'googleapis.com' || target.hostname.endsWith('.googleapis.com')))
+      throw new KeepHttpError(`Image upload could not start: unexpected upload host ${target.hostname}`, 502);
+    const put = await this.#transport.request(target.toString(), { method: 'PUT', headers: { 'Content-Type': mimetype }, body: new Uint8Array(bytes) }, { timeoutMs: 120_000 });
+    await ensureOk(put, 'Image upload');
+    try {
+      return (await put.json()) as RawBlob;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** A page of a note's version history, newest first. Needs the note's serverId. */
+  async revisions(noteServerId: string, opts: { pageSize?: number; pageToken?: string } = {}): Promise<RevisionPage> {
+    let url = `${REVISIONS_URL}${encodeURIComponent(noteServerId)}?pageSize=${opts.pageSize ?? 20}`;
+    if (opts.pageToken) url += `&pageToken=${encodeURIComponent(opts.pageToken)}`;
+    const res = await this.#authorized(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    await ensureOk(res, 'Version history');
+    return (await res.json()) as RevisionPage;
+  }
+
+  /** One version of a note, as the HTML Keep's own export makes (with its formatting). */
+  async revisionHtml(noteServerId: string, revision: string, maxBytes = 2 * 1024 * 1024): Promise<string> {
+    const res = await this.#authorized(`${EXPORT_URL}${encodeURIComponent(noteServerId)}?t=n&revision=${encodeURIComponent(revision)}`, { method: 'GET' });
+    await ensureOk(res, 'Version download');
+    const text = await res.text();
+    if (text.length > maxBytes) throw new KeepHttpError(`Version too large (${text.length} bytes)`, 413);
+    return text;
   }
 }

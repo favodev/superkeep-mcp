@@ -16,6 +16,7 @@ import { parseArgs } from 'node:util';
 import { SyncEngine } from '../../src/protocol/sync.ts';
 import { ViewCache } from '../../src/services/views.ts';
 import { FakeKeep } from '../fake-keep/fake-keep.ts';
+import { makePng } from '../helpers.ts';
 import { buildSeed, EVAL_ACCOUNT } from './seed.ts';
 import { TASKS, type EvalTask, type Outcome } from './tasks.ts';
 
@@ -79,9 +80,13 @@ async function runTask(claude: string, task: EvalTask, seed: ReturnType<FakeKeep
   const stateFile = join(dir, 'state.json');
   writeFileSync(stateFile, JSON.stringify(seed));
   const mcpFile = join(dir, 'mcp.json');
-  writeFileSync(mcpFile, JSON.stringify({ mcpServers: { superkeep: { command: process.execPath, args: ['--no-warnings', server, stateFile, ...(task.signedOut ? ['--signed-out'] : []), ...(task.revoked ? ['--revoked'] : [])] } } }));
+  const flags = [...(task.signedOut ? ['--signed-out'] : []), ...(task.revoked ? ['--revoked'] : []), ...(task.enable ? ['--enable', task.enable.join(',')] : [])];
+  writeFileSync(mcpFile, JSON.stringify({ mcpServers: { superkeep: { command: process.execPath, args: ['--no-warnings', server, stateFile, ...flags] } } }));
+  // Files the task talks about, in its own folder ({dir} in the prompt).
+  for (const name of task.images ?? []) writeFileSync(join(dir, name), makePng(320, 240));
+  const prompt = task.prompt.replaceAll('{dir}', dir);
 
-  const args = ['-p', task.prompt, '--mcp-config', mcpFile, '--strict-mcp-config', '--tools', '', '--allowedTools', 'mcp__superkeep', '--model', opts.model!, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources', 'project'];
+  const args = ['-p', prompt, '--mcp-config', mcpFile, '--strict-mcp-config', '--tools', '', '--allowedTools', 'mcp__superkeep', '--model', opts.model!, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources', 'project'];
   const started = Date.now();
   const lines: string[] = [];
   let stderr = '';
