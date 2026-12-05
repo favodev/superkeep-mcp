@@ -1,30 +1,44 @@
 # Pushing a tag like v0.1.0 publishes that version everywhere:
 #   1. npm, through trusted publishing (no token stored here; set up once on
 #      npmjs.com: package settings → Trusted publisher → GitHub Actions,
-#      workflow file release.yml). Skipped if the version is already on npm,
-#      e.g. after a first publish by hand.
+#      workflow file release.yml).
 #   2. A GitHub Release with the Claude Desktop bundle (.mcpb) and the
 #      CHANGELOG section as notes.
 #   3. The MCP Registry (server.json), signed in through GitHub OIDC.
+#
+# Each step is skipped when that place already has the version, so a release
+# that stopped halfway can be finished by running this workflow by hand with
+# the tag (Actions → Release → Run workflow, or
+# `gh workflow run release.yml -f tag=v0.2.0`).
 name: Release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to finish publishing, e.g. v0.2.0'
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   release:
+    # Only the public repo publishes; a copy of this file elsewhere does nothing.
+    if: github.repository == 'favodev/superkeep-mcp'
     runs-on: ubuntu-latest
     permissions:
       contents: write # the GitHub Release
       id-token: write # npm trusted publishing and the MCP Registry
     env:
       MCP_PUBLISHER_VERSION: v1.8.21
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -37,8 +51,9 @@ jobs:
 
       - name: The tag matches every version field
         run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "$TAG is not a version tag like v0.2.0"; exit 1; }
           version=$(node -p "require('./package.json').version")
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match package.json $version"; exit 1; }
+          test "v$version" = "$TAG" || { echo "Tag $TAG does not match package.json $version"; exit 1; }
           test "$(node -p "require('./server.json').version")" = "$version"
           test "$(node -p "require('./manifest.json').version")" = "$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -68,9 +83,13 @@ jobs:
             const part = log.split(/^## /m).find((s) => s.startsWith(`[${v}]`)) ?? "";
             process.stdout.write(part.slice(part.indexOf("\n") + 1).trim() || `SuperKeep ${v}`);
           ' > notes.md
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "The GitHub Release $TAG already exists"
+            exit 0
+          fi
           pre=""
           [[ "$VERSION" == *-* ]] && pre="--prerelease"
-          gh release create "$GITHUB_REF_NAME" "build/superkeep-mcp-$VERSION.mcpb" --title "SuperKeep $VERSION" --notes-file notes.md $pre
+          gh release create "$TAG" "build/superkeep-mcp-$VERSION.mcpb" --title "SuperKeep $VERSION" --notes-file notes.md $pre
 
       - name: Install cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
@@ -94,8 +113,20 @@ jobs:
 
       - name: Publish to the MCP Registry
         run: |
+          name=$(node -p "encodeURIComponent(require('./server.json').name)")
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' "https://registry.modelcontextprotocol.io/v0/servers/$name/versions/$VERSION")
+          if [ "$status" = 200 ]; then
+            echo "The MCP Registry already has $VERSION"
+            exit 0
+          fi
+          # The registry checks the package on npm, which can take several
+          # minutes to serve a new version (4.5 minutes for 0.2.0).
+          for attempt in $(seq 1 30); do
+            npm view "superkeep-mcp@$VERSION" version --prefer-online > /dev/null 2>&1 && break
+            echo "npm does not serve $VERSION yet; checking again in 30 s"
+            sleep 30
+          done
           ./mcp-publisher login github-oidc
-          # The registry checks the package on npm, which can take a moment to appear.
           for attempt in 1 2 3 4 5; do
             ./mcp-publisher publish && exit 0
             echo "Attempt $attempt failed; retrying in 30 s"
