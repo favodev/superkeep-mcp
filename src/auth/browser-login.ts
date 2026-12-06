@@ -146,11 +146,33 @@ function browserEnv(): NodeJS.ProcessEnv {
 
 const running = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
 
+/**
+ * Ends the browser together with every process it started. A helper process
+ * left alive for an instant can write into the profile once more, after the
+ * folder was deleted, and bring part of it back (seen on Linux).
+ */
 function killNow(child: ChildProcess): void {
   if (!running(child) || !child.pid) return;
-  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-  else child.kill('SIGKILL');
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    return;
+  }
+  // The browser was started as the leader of its own process group (see
+  // OWN_GROUP): a negative id sends the signal to the whole group.
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
 }
+
+/**
+ * Outside Windows the browser gets a process group of its own, so that it can
+ * be ended as a whole. Not on Windows: there taskkill ends the tree, and a
+ * browser that stays in this process's job is closed by Windows itself when
+ * this process is killed.
+ */
+const OWN_GROUP = process.platform !== 'win32';
 
 async function kill(child: ChildProcess): Promise<void> {
   if (!running(child) || !child.pid) return;
@@ -172,12 +194,33 @@ function removeNow(dir: string): boolean {
     try {
       rmSync(join(dir, 'profile'), { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
-      return true;
     } catch {
       Atomics.wait(pause, 0, 0, 100);
+      continue;
     }
+    // Gone, and still gone a moment later: nothing wrote it back.
+    Atomics.wait(pause, 0, 0, 100);
+    if (!existsSync(dir)) return true;
   }
   return false;
+}
+
+/**
+ * Deletes a sign-in folder and makes sure it stays deleted: it looks again
+ * until the folder has been away for a moment, and deletes whatever a process
+ * on its way out wrote back. False when it could not be deleted.
+ */
+async function removeForGood(dir: string): Promise<boolean> {
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => {});
+  for (let quiet = 0, round = 0; quiet < 3 && round < 20; round++) {
+    await sleep(100);
+    if (!existsSync(dir)) quiet++;
+    else {
+      quiet = 0;
+      await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+    }
+  }
+  return !existsSync(dir);
 }
 
 const LOGIN_PREFIX = 'superkeep-login-';
@@ -264,7 +307,7 @@ export async function captureCookie(opts: CaptureOptions): Promise<CaptureResult
         '--new-window',
         opts.url,
       ],
-      { stdio: 'ignore', env: browserEnv() },
+      { stdio: 'ignore', env: browserEnv(), detached: OWN_GROUP },
     );
     let failed = '';
     child.on('error', (err) => (failed = err.message));
@@ -299,6 +342,6 @@ export async function captureCookie(opts: CaptureOptions): Promise<CaptureResult
   } finally {
     process.off('exit', onExit);
     if (child) await kill(child);
-    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => steps.push('could not delete the temporary profile'));
+    if (!(await removeForGood(dir))) steps.push('could not delete the temporary profile');
   }
 }

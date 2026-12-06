@@ -25,6 +25,7 @@ All notable changes to SuperKeep are listed here. The format follows [Keep a Cha
 - `keep_get_attachment`: an attachment over 5 MB is answered with the limit and where to get the file (`keep_export`), not as a failed download.
 - A change that Keep saved only in part is in the journal, so `keep_undo` reverts what was saved.
 - Journal entries older than the retention time are deleted from the file. Before, they stayed in it and were only skipped.
+- On Linux and macOS, closing the sign-in window ends every process of that browser at once. Before, one of them could write into the temporary folder just after it was deleted and leave part of it behind.
 - `keep_update`, `keep_update_items` and `keep_undo` are marked as tools that can replace content, so apps that ask before such tools do.
 
 ## [0.2.0] - 2026-12-05
