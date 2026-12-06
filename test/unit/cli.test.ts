@@ -65,6 +65,19 @@ describe('serve options', () => {
     expect(c.policy.confirm.notes).toBe(10);
   });
 
+  it('reads the people the user trusts and strict confirmation, from flags or the environment', () => {
+    const flags = parseServe(['--trust-people', 'Ana@Example.com, beto@example.com', '--strict-confirm'], { SUPERKEEP_TRUSTED_PEOPLE: 'ignored@example.com' });
+    expect(flags.policy.trustedPeople).toEqual(['ana@example.com', 'beto@example.com']);
+    expect(flags.policy.strictConfirm).toBe(true);
+    const env = parseServe([], { SUPERKEEP_TRUSTED_PEOPLE: 'ana@example.com', SUPERKEEP_STRICT_CONFIRM: 'true' });
+    expect(env.policy.trustedPeople).toEqual(['ana@example.com']);
+    expect(env.policy.strictConfirm).toBe(true);
+    const unset = parseServe([], { SUPERKEEP_TRUSTED_PEOPLE: '', SUPERKEEP_STRICT_CONFIRM: 'false' });
+    expect(unset.policy.trustedPeople).toEqual([]);
+    expect(unset.policy.strictConfirm).toBe(false);
+    expect(() => parseServe(['--trust-people', 'ana'], {})).toThrow(/email addresses/);
+  });
+
   it('rejects unknown toolsets, tools, flags and bad numbers with a clear message', () => {
     expect(() => parseServe(['--enable', 'nuke'], {})).toThrow(/Unknown toolset nuke/);
     expect(() => parseServe(['--tools', 'keep_nuke'], {})).toThrow(ConfigError);

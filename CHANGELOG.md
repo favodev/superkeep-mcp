@@ -4,7 +4,30 @@ All notable changes to SuperKeep are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-## [0.2.0]
+## [0.2.1] - 2026-12-05
+
+### Safer
+
+- Writing a title, text, new items or an image into a note that other people can read asks first and says who would see it. Color, pin, archive, labels and checking items hand nothing new to anyone, so they work as before. List the people you trust (`--trust-people`, `SUPERKEEP_TRUSTED_PEOPLE`, or "People you trust" in Claude Desktop) and SuperKeep stops asking about them.
+- A confirmation counts only for the change that was shown. If the notes change between the preview and the yes, SuperKeep shows the new preview instead of making the change.
+- Strict confirmation (`--strict-confirm`, `SUPERKEEP_STRICT_CONFIRM`, or "Strict confirmation" in Claude Desktop): in apps that cannot show a confirmation window, changes that need a yes are refused instead of being confirmed through the AI.
+- `keep_export` asks before it writes to a folder for the first time. It does not ask for the default folder or for a folder that already holds your export. `keep_export` and `keep_attach_image` refuse paths on a network share.
+- A label on a note the AI may not change (protected, hidden or outside the scope label) cannot be renamed, merged or deleted, and no label can take the name of a privacy label. Before, deleting or merging such a label changed those notes and returned them, hidden ones included.
+- `keep_undo` no longer puts old content back on a note that is protected or hidden now, and `keep_history` does not name notes that are hidden now.
+- The temporary folder of a sign-in window is deleted even when SuperKeep is closed or killed during sign-in: on the way out when it can, and the next time it starts otherwise.
+- Error text that comes from the network layer is cleaned of anything that looks like a token or a signed link before it is shown.
+
+### Fixed
+
+- `keep_search`: a later page repeated notes or came back empty when notes were deleted between pages.
+- `keep_get`: a note longer than 12,000 characters can be read in full, in parts, with `text_from`.
+- `keep_versions`: `next_cursor` reaches the versions older than the first page. Before, a note with a long history showed only its newest versions.
+- `keep_get_attachment`: an attachment over 5 MB is answered with the limit and where to get the file (`keep_export`), not as a failed download.
+- A change that Keep saved only in part is in the journal, so `keep_undo` reverts what was saved.
+- Journal entries older than the retention time are deleted from the file. Before, they stayed in it and were only skipped.
+- `keep_update`, `keep_update_items` and `keep_undo` are marked as tools that can replace content, so apps that ask before such tools do.
+
+## [0.2.0] - 2026-12-05
 
 ### Tools
 
@@ -22,7 +45,7 @@ All notable changes to SuperKeep are listed here. The format follows [Keep a Cha
 
 - Undoing twice in a row, or `keep_undo` with `count`, put back the change just undone instead of undoing the one before it.
 
-## [0.1.0]
+## [0.1.0] - 2026-12-05
 
 First public release.
 

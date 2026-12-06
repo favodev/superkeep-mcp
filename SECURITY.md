@@ -17,10 +17,12 @@ Security fixes go into the latest release. Update with `npx superkeep-mcp@latest
 Knowing the design helps judge what counts as a vulnerability.
 
 - **The Google token is a long-lived credential, and it is not limited to Keep.** Keep's sync protocol uses the same kind of token as Google's Android apps; whoever gets it could reach other Google services of the account too, and Google offers no way to narrow it. SuperKeep stores it only in the system keychain, never in files, logs, tool results or error messages, and never sends it anywhere but Google. For the strongest isolation, use a separate Google account and share with it only the notes the AI should see.
-- **SuperKeep never sees your password.** You sign in on Google's own page in a temporary browser window. SuperKeep reads only the sign-in cookie that Google sets at the end, then closes the window and deletes its profile.
+- **SuperKeep never sees your password.** You sign in on Google's own page in a temporary browser window. SuperKeep reads only the sign-in cookie that Google sets at the end, then closes the window and deletes its profile. If SuperKeep is killed while the window is open, the profile is deleted the next time it starts.
 - **The local copy of your notes is encrypted** (AES-256-GCM, key in the keychain), and so is the undo journal.
-- **Text in notes is treated as data, not instructions.** Notes shared by other people are marked untrusted and can be hidden (`SUPERKEEP_HIDE_SHARED`). Changes that touch many notes, and every permanent deletion, need the user's confirmation.
-- **The AI can be restricted:** read-only mode, protected labels (read but never change), hidden labels (never reach the AI), a scope label (only change notes with that label), and permanent deletion off by default.
+- **Text in notes is treated as data, not instructions.** Notes shared by other people are marked untrusted and can be hidden (`SUPERKEEP_HIDE_SHARED`).
+- **Risky changes need the user's yes:** a change that touches many notes, anything written into a note that other people can read (unless the user listed all of them as trusted), an export to a new folder, sharing, and permanent deletion. The yes counts only for the change that was shown: if the notes changed in between, SuperKeep asks again.
+- **Who is asked depends on the app.** Where the app can show a confirmation window, the user answers there and the AI cannot answer for them. Where it cannot, the question goes through the AI, which is told to show it and wait for the user; SuperKeep cannot check that it did. Strict confirmation (`SUPERKEEP_STRICT_CONFIRM`) refuses those changes instead.
+- **The AI can be restricted:** read-only mode, protected labels (read but never change), hidden labels (never reach the AI), a scope label (only change notes with that label), and permanent deletion off by default. The label tools follow the same rules: a label on a note the AI may not change cannot be renamed, merged or deleted.
 
 To revoke the token on Google's side, change your Google password. `npx superkeep-mcp logout` removes everything SuperKeep stored on the computer.
 
@@ -29,10 +31,11 @@ To revoke the token on Google's side, change your Google password. `npx superkee
 - A way to get the token, the cookie or note contents out of SuperKeep (logs, errors, tool results, files, other processes).
 - A way for text inside a note, or a shared note, to make SuperKeep change or reveal notes without the user's confirmation where SuperKeep promises one.
 - A way around read-only mode, protected, hidden or scope labels, or the confirmation flow.
-- The temporary browser profile surviving on disk after sign-in.
+- The temporary browser profile surviving on disk after sign-in, or past the next start of SuperKeep when it was killed during sign-in.
 
 ## Out of scope
 
 - What the AI app does with notes it was allowed to read.
+- An AI that answers a confirmation by itself in an app that cannot show a confirmation window, while strict confirmation is off.
 - Attacks that need control of the user's account on the computer (it can read the keychain anyway).
 - Google's own services.

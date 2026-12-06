@@ -6,9 +6,14 @@
 //   asked → journal (for undo) → save the encrypted cache.
 // Differences between what was asked and what Keep kept come back as warnings,
 // so the model is never told "done" when Google silently ignored a change.
+//
+// A change that needs the user's yes asks one question (#confirm), built inside
+// the lock from the newest copy. The yes counts only for the preview it was
+// given for: if the notes moved on, the question is asked again.
 import { createHash, randomBytes } from 'node:crypto';
 import {
   COLORS,
+  KeepHttpError,
   deleteForeverPatch,
   newImageBlob,
   newItem,
@@ -23,15 +28,18 @@ import {
   type RawLabel,
   type RawNode,
   type SyncEngine,
+  type WriteOutcome,
 } from '../protocol/index.ts';
 import { sizedMediaLink, type MediaSize, type RevisionPage } from '../protocol/api.ts';
 import type { RawBlob } from '../protocol/raw.ts';
+import { scrubSecrets } from '../auth/secrets.ts';
 import { EPOCH, isSet, keepTime } from '../protocol/time.ts';
+import type { Confirmed } from '../safety/confirm.ts';
 import type { Policy } from '../safety/policy.ts';
 import type { Journal, JournalEntry } from '../store/journal.ts';
 import { fold } from '../store/search.ts';
 import type { SnapshotStore } from '../store/snapshot.ts';
-import { UserError, needsSignIn } from './errors.ts';
+import { UserError, needsSignIn, requireConfirm } from './errors.ts';
 import type { ExportSource } from './export.ts';
 import type { ImageFile } from './image.ts';
 import { runSearch, type SearchParams } from './query.ts';
@@ -44,7 +52,7 @@ export interface MediaClient {
   mediaLink(noteServerId: string, blobServerId: string, drawingId?: string): Promise<string>;
   download(link: string, maxBytes?: number): Promise<{ bytes: Buffer; contentType: string }>;
   uploadMedia?(noteServerId: string, blobServerId: string, bytes: Buffer, mimetype: string): Promise<RawBlob | undefined>;
-  revisions?(noteServerId: string, opts?: { pageSize?: number; pageToken?: string }): Promise<RevisionPage>;
+  revisions?(noteServerId: string, opts?: { pageSize?: number; fromRevision?: string }): Promise<RevisionPage>;
   revisionHtml?(noteServerId: string, revision: string): Promise<string>;
 }
 
@@ -165,7 +173,8 @@ export class KeepService {
     const cached = await this.#snapshot?.load();
     if (cached) this.engine.state = cached;
     this.views.rebuild(this.engine.state);
-    for (const e of (await this.#journal?.entries()) ?? []) for (const id of e.created) this.#createdByServer.add(id);
+    // Entries past their days leave the file here, once per start.
+    for (const e of (await this.#journal?.prune()) ?? []) for (const id of e.created) this.#createdByServer.add(id);
   }
 
   // ------------------------------------------------------------------ reads
@@ -202,7 +211,7 @@ export class KeepService {
       this.#needsSignIn = false;
       this.#scheduleSave();
     } catch (err) {
-      this.#lastError = err instanceof Error ? err.message : String(err);
+      this.#lastError = why(err);
       this.#needsSignIn = needsSignIn(err);
       if (!this.engine.state.lastSyncAt) throw err; // nothing cached to fall back on
     }
@@ -273,16 +282,27 @@ export class KeepService {
     const note = this.engine.get(view.id);
     const blob = this.engine.get(att.id);
     if (!note?.serverId || !blob?.serverId) throw new UserError('not_found', 'The attachment is not uploaded yet.');
-    const link = await this.#media.mediaLink(note.serverId, blob.serverId, blob.blob?.drawingInfo?.drawingId);
+    const media = this.#media;
+    const link = await media.mediaLink(note.serverId, blob.serverId, blob.blob?.drawingInfo?.drawingId);
+    // Over the limit is an answer the model can act on, not an outage.
+    const tooLarge = () =>
+      new UserError('limit', `This attachment is larger than ${Math.round(maxBytes / 1048576)} MB, too large to hand over here.${att.type === 'audio' ? '' : ' Ask for size "standard" or "small".'} keep_export saves it as a file at its original size.`);
+    const fetch = async (url: string) => {
+      const got = await media.download(url, maxBytes).catch((err: unknown) => {
+        throw err instanceof KeepHttpError && err.status === 413 ? tooLarge() : err;
+      });
+      if (got.bytes.length > maxBytes) throw tooLarge();
+      return got;
+    };
     const sized = sizedMediaLink(link, att.type, size);
     if (sized !== link) {
       try {
-        return { view, attachment: att, ...(await this.#media.download(sized, maxBytes)), resized: true };
+        return { view, attachment: att, ...(await fetch(sized)), resized: true };
       } catch {
         // Google would not resize this one: send the original.
       }
     }
-    return { view, attachment: att, ...(await this.#media.download(link, maxBytes)), resized: false };
+    return { view, attachment: att, ...(await fetch(link)), resized: false };
   }
 
   /**
@@ -313,8 +333,51 @@ export class KeepService {
     return view;
   }
 
-  #requireConfirm(needed: boolean, confirmed: boolean | undefined, preview: Record<string, unknown>, message: string) {
-    if (needed && !confirmed) throw new UserError('confirm_required', message, { preview });
+  /**
+   * One question per change. `reasons` are the sentences that say why it needs
+   * the user's yes; with none it goes ahead. A yes given for a preview counts
+   * only while the change still matches that preview.
+   */
+  #confirm(confirmed: Confirmed, reasons: (string | false | undefined)[], preview: Record<string, unknown>) {
+    const why = reasons.filter((r): r is string => !!r);
+    if (why.length) requireConfirm(confirmed, why.join(' '), preview);
+  }
+
+  /**
+   * Writing into a note other people can read hands them that content, so it
+   * is asked first, unless the user trusts every one of them. Returns the
+   * sentence for the question and who to show; nothing when nobody else reads
+   * the notes.
+   */
+  #seenByOthers(views: NoteView[], what: string): { reason?: string; sharedWith?: string[] } {
+    const shared = views.map((v) => ({ v, people: this.policy.audience(v, this.email) })).filter((s) => s.people.length);
+    if (!shared.length) return {};
+    const people = [...new Set(shared.flatMap((s) => s.people))];
+    const where =
+      views.length === 1 ? `"${shared[0]!.v.title || '(untitled)'}" is shared with ${people.join(', ')}` : `${shared.length} of these notes are shared with other people (${people.join(', ')})`;
+    return { reason: `${where}: they will see ${what}. People listed as trusted in SuperKeep's settings are not asked about.`, sharedWith: people };
+  }
+
+  /** The notes of a result. Never one the model may not see. */
+  #shown(ids: string[]): NoteView[] {
+    return ids.map((id) => this.views.get(id)).filter((v): v is NoteView => !!v && !this.policy.isHidden(v));
+  }
+
+  /**
+   * A label reaches every note that carries it, so renaming, merging or
+   * deleting one follows the rules of those notes: each must be a note the
+   * model may change. Hidden notes are never named or counted.
+   */
+  #labelBlock(label: RawLabel, action: string): NoteView[] {
+    const using = [...this.views.views.values()].filter((v) => v.labelIds.includes(label.mainId));
+    const blocked = using.filter((v) => this.policy.writeBlock(v, (id) => this.#createdByServer.has(id)));
+    if (!blocked.length) return using;
+    const named = blocked.filter((v) => !this.policy.isHidden(v)).slice(0, 5).map(candidate);
+    throw new UserError(
+      'protected',
+      `"${label.name}" cannot be ${action} here: it is on notes SuperKeep may not change (protected, hidden or outside the label it works in).`,
+      named.length ? { notes: named } : undefined,
+    );
   }
 
   #raw(id: string): RawNode {
@@ -366,24 +429,23 @@ export class KeepService {
       this.views.update(this.engine.state, fresh);
       const plan = build();
       if (!plan.nodes.length && !plan.labels) {
-        return { journalId: undefined, summary: `Nothing to change: ${plan.summary}`, notes: plan.notes.map((id) => this.views.get(id)).filter((v): v is NoteView => !!v), warnings: [], details: plan.details };
+        return { journalId: undefined, summary: `Nothing to change: ${plan.summary}`, notes: this.#shown(plan.notes), warnings: [], details: plan.details };
       }
       const before = plan.nodes.map((n) => this.engine.get(n.id)).filter((n): n is RawNode => !!n).map((n) => structuredClone(n));
       const labelsBefore = plan.labels ? [...this.engine.state.labels.values()].map((l) => structuredClone(l)) : undefined;
 
+      let refused: WriteOutcome['failed'] = [];
       try {
         const outcome = await this.engine.writeUnlocked(plan.nodes, plan.labels);
         this.views.update(this.engine.state, outcome.delta);
-        if (outcome.failed.length) {
-          throw new UserError('not_saved', `Keep did not save the change (${outcome.failed.map((f) => f.status).join(', ')}).`, { results: outcome.failed });
-        }
+        refused = outcome.failed;
         const reread = await this.engine.syncUnlocked();
         this.views.update(this.engine.state, reread);
       } catch (err) {
         if (err instanceof UserError) throw err;
         // The request may have reached Google even though the answer did not
         // come back. Look before answering, so a retry never duplicates.
-        const reason = err instanceof Error ? err.message : String(err);
+        const reason = why(err);
         try {
           const delta = await this.engine.syncUnlocked();
           this.views.update(this.engine.state, delta);
@@ -408,9 +470,19 @@ export class KeepService {
       for (const id of plan.created) this.#createdByServer.add(id);
       await this.#journal?.append(entry);
       this.#scheduleSave();
-      const notes = plan.notes.map((id) => this.views.get(id)).filter((v): v is NoteView => !!v);
+      const journalId = this.#journal ? entry.id : undefined;
+      if (refused.length) {
+        // Keep answered, and refused part of it. Whatever it did save is in the
+        // journal already, so it can be reverted.
+        throw new UserError(
+          'not_saved',
+          `Keep did not save all of the change (${[...new Set(refused.map((f) => f.status))].join(', ')}). Check the notes with keep_get before trying again.${journalId ? ` keep_undo with id ${journalId} reverts what was saved.` : ''}`,
+          { results: refused, ...(journalId ? { journal_id: journalId } : {}) },
+        );
+      }
+      const notes = this.#shown(plan.notes);
       this.markSeen(notes);
-      return { journalId: this.#journal ? entry.id : undefined, summary: plan.summary, notes, warnings, details: plan.details };
+      return { journalId, summary: plan.summary, notes, warnings, details: plan.details };
     });
   }
 
@@ -500,7 +572,7 @@ export class KeepService {
     return out;
   }
 
-  async update(refs: string[], input: UpdateInput, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+  async update(refs: string[], input: UpdateInput, opts: { confirmed?: Confirmed } = {}): Promise<MutationResult> {
     if (!refs.length) throw new UserError('invalid', 'Give at least one note.');
     if (refs.length > this.policy.opts.maxBatch) throw new UserError('limit', `At most ${this.policy.opts.maxBatch} notes per call.`);
     if (input.color) checkColor(input.color);
@@ -508,12 +580,12 @@ export class KeepService {
       throw new UserError('invalid', 'Text replace and edit work on one note at a time.');
     return this.#mutate('keep_update', () => {
       const views = refs.map((r) => this.#writable(r));
-      this.#requireConfirm(
-        views.length > this.policy.opts.confirm.notes,
-        opts.confirmed,
-        { notes: views.map(candidate), changes: describeUpdate(input) },
-        `This changes ${views.length} notes. Confirm to continue.`,
-      );
+      const others = input.title !== undefined || input.text !== undefined ? this.#seenByOthers(views, 'what is written') : {};
+      this.#confirm(opts.confirmed, [views.length > this.policy.opts.confirm.notes && `This changes ${views.length} notes.`, others.reason], {
+        notes: views.map(candidate),
+        changes: describeUpdate(input),
+        ...(others.sharedWith ? { sharedWith: others.sharedWith } : {}),
+      });
       const nodes: RawNode[] = [];
       const created: string[] = [];
       const newLabels: RawLabel[] = [];
@@ -632,7 +704,7 @@ export class KeepService {
     return out;
   }
 
-  async addItems(ref: string, items: NewItemInput[], opts: { placement?: ItemPlacementInput; dedupe?: boolean } = {}): Promise<MutationResult> {
+  async addItems(ref: string, items: NewItemInput[], opts: { placement?: ItemPlacementInput; dedupe?: boolean; confirmed?: Confirmed } = {}): Promise<MutationResult> {
     if (!items.length) throw new UserError('invalid', 'Give at least one item.');
     return this.#mutate('keep_add_items', () => {
       const view = this.#writable(ref);
@@ -655,6 +727,8 @@ export class KeepService {
           } else skipped.push(item.text);
         }
       }
+      const others = toAdd.length ? this.#seenByOthers([view], 'the new items') : {};
+      this.#confirm(opts.confirmed, [others.reason], { note: candidate(view), add: toAdd.map((i) => i.text), ...(others.sharedWith ? { sharedWith: others.sharedWith } : {}) });
       const warnings: string[] = [];
       if (toAdd.length) {
         const placement = this.#placement(opts.placement ?? 'bottom', view, existing);
@@ -691,7 +765,7 @@ export class KeepService {
     return { sort: { at: 'after', itemId: last }, parentForIndent: familyRoot };
   }
 
-  async updateItems(ref: string, ops: ItemOp[], bulk: { checkAll?: boolean; uncheckAll?: boolean } = {}, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+  async updateItems(ref: string, ops: ItemOp[], bulk: { checkAll?: boolean; uncheckAll?: boolean } = {}, opts: { confirmed?: Confirmed } = {}): Promise<MutationResult> {
     if (!ops.length && !bulk.checkAll && !bulk.uncheckAll) throw new UserError('invalid', 'Nothing to change.');
     return this.#mutate('keep_update_items', () => {
       const view = this.#writable(ref);
@@ -779,7 +853,16 @@ export class KeepService {
         }
         for (const [id, sortValue] of targetPatches) extra.push(patch(this.#raw(id), { sortValue }));
       }
-      this.#requireConfirm(checkedCount > this.policy.opts.confirm.itemsChecked, opts.confirmed, { note: candidate(view), items: checkedCount }, `This checks or unchecks ${checkedCount} items. Confirm to continue.`);
+      // New text in a shared list, or items arriving in one, reach the people on it.
+      const renamed = ops.some((op) => !op.toList && op.text !== undefined) ? this.#seenByOthers([view], 'the new text') : {};
+      const arriving = target ? this.#seenByOthers([target], 'the items moved there') : {};
+      const sharedWith = [...new Set([...(renamed.sharedWith ?? []), ...(arriving.sharedWith ?? [])])];
+      this.#confirm(opts.confirmed, [checkedCount > this.policy.opts.confirm.itemsChecked && `This checks or unchecks ${checkedCount} items.`, renamed.reason, arriving.reason], {
+        note: candidate(view),
+        items: checkedCount,
+        ...(target ? { toList: candidate(target), moved } : {}),
+        ...(sharedWith.length ? { sharedWith } : {}),
+      });
 
       const nodes: RawNode[] = [];
       for (const [id, c] of changes) {
@@ -819,7 +902,7 @@ export class KeepService {
     });
   }
 
-  async removeItems(ref: string, which: { items?: string[]; checked?: boolean }, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+  async removeItems(ref: string, which: { items?: string[]; checked?: boolean }, opts: { confirmed?: Confirmed } = {}): Promise<MutationResult> {
     return this.#mutate('keep_remove_items', () => {
       const view = this.#writable(ref);
       if (view.kind !== 'list') throw new UserError('invalid', `"${view.title || 'This note'}" is a text note, not a list.`);
@@ -829,7 +912,7 @@ export class KeepService {
       if (which.checked) for (const i of view.items) if (i.checked) ids.add(i.id);
       if (!ids.size) throw new UserError('not_found', 'No items to remove.');
       const removed = view.items.filter((i) => ids.has(i.id)).map((i) => i.text);
-      this.#requireConfirm(ids.size > this.policy.opts.confirm.itemsRemoved, opts.confirmed, { note: candidate(view), items: removed }, `This removes ${ids.size} items. Confirm to continue.`);
+      this.#confirm(opts.confirmed, [ids.size > this.policy.opts.confirm.itemsRemoved && `This removes ${ids.size} items.`], { note: candidate(view), items: removed });
       const nodes: RawNode[] = [];
       for (const item of displayed) {
         if (ids.has(item.id)) nodes.push(patch(item, { timestamps: { ...item.timestamps, deleted: keepTime() } }));
@@ -860,6 +943,9 @@ export class KeepService {
         const label = current.find((l) => fold(l.name) === fold(r.from));
         if (!label) throw new UserError('not_found', `No label named "${r.from}".`, { existingLabels: current.map((l) => l.name) });
         if (this.policy.isPolicyLabel(label.name)) throw new UserError('protected', `"${label.name}" is used by SuperKeep's privacy settings and cannot be renamed here.`);
+        // Taking the name of a privacy label would put every note of this one under that setting.
+        if (this.policy.isPolicyLabel(r.to)) throw new UserError('protected', `"${r.to.trim()}" is used by SuperKeep's privacy settings: no other label can take that name here.`);
+        this.#labelBlock(label, 'renamed');
         if (fold(r.to) !== fold(r.from) && current.some((l) => fold(l.name) === fold(r.to))) throw new UserError('invalid', `A label named "${r.to}" already exists. Use keep_delete_label with merge_into to merge.`);
         if (!r.to.trim() || r.to.length > MAX_LABEL_LENGTH) throw new UserError('invalid', `Label names must be 1–${MAX_LABEL_LENGTH} characters.`);
         label.name = r.to.trim();
@@ -885,21 +971,23 @@ export class KeepService {
     });
   }
 
-  async deleteLabel(name: string, opts: { mergeInto?: string; confirmed?: boolean } = {}): Promise<MutationResult> {
+  async deleteLabel(name: string, opts: { mergeInto?: string; confirmed?: Confirmed } = {}): Promise<MutationResult> {
     return this.#mutate('keep_delete_label', () => {
       const label = [...this.engine.state.labels.values()].find((l) => fold(l.name) === fold(name));
       if (!label) throw new UserError('not_found', `No label named "${name}".`, { existingLabels: [...this.engine.state.labels.values()].map((l) => l.name) });
       if (this.policy.isPolicyLabel(label.name)) throw new UserError('protected', `"${label.name}" is used by SuperKeep's privacy settings and cannot be deleted here.`);
-      const using = [...this.views.views.values()].filter((v) => v.labelIds.includes(label.mainId));
+      const using = this.#labelBlock(label, opts.mergeInto ? 'merged' : 'deleted');
       const target = opts.mergeInto ? [...this.engine.state.labels.values()].find((l) => fold(l.name) === fold(opts.mergeInto!)) : undefined;
       if (opts.mergeInto && !target) throw new UserError('not_found', `No label named "${opts.mergeInto}" to merge into.`);
       if (target?.mainId === label.mainId) throw new UserError('invalid', 'Cannot merge a label into itself.');
-      this.#requireConfirm(using.length > 0, opts.confirmed, { label: label.name, notes: using.length, mergeInto: target?.name }, `"${label.name}" is on ${using.length} notes. Confirm to ${target ? `move them to "${target.name}" and ` : ''}delete it.`);
+      this.#confirm(opts.confirmed, [using.length > 0 && `"${label.name}" is on ${using.length} note${using.length === 1 ? '' : 's'}: ${target ? `they move to "${target.name}" and the label is deleted` : 'they lose the label'}.`], {
+        label: label.name,
+        notes: using.length,
+        ...(target ? { mergeInto: target.name } : {}),
+      });
       const nodes: RawNode[] = [];
       if (target) {
         for (const v of using) {
-          const block = this.policy.writeBlock(v, (id) => this.#createdByServer.has(id));
-          if (block) throw new UserError('protected', `Cannot merge: "${v.title || v.id}" ${block}`);
           const raw = this.#raw(v.id);
           const ids = [...new Set([...v.labelIds.filter((id) => id !== label.mainId), target.mainId])];
           nodes.push(patch(raw, { labelIds: ids.map((labelId) => ({ labelId, deleted: EPOCH })) }));
@@ -916,10 +1004,10 @@ export class KeepService {
     });
   }
 
-  async deleteForever(refs: string[], opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+  async deleteForever(refs: string[], opts: { confirmed?: Confirmed } = {}): Promise<MutationResult> {
     return this.#mutate('keep_delete_permanently', () => {
       const views = refs.map((r) => this.#writable(r));
-      this.#requireConfirm(true, opts.confirmed, { notes: views.map(candidate) }, `This deletes ${views.length} note${views.length === 1 ? '' : 's'} forever. It cannot be undone, not even with keep_undo.`);
+      this.#confirm(opts.confirmed, [`This deletes ${views.length} note${views.length === 1 ? '' : 's'} forever. It cannot be undone, not even with keep_undo.`], { notes: views.map(candidate) });
       return {
         summary: `Deleted forever ${views.map((v) => `"${v.title || '(untitled)'}"`).join(', ')}`,
         nodes: views.map((v) => deleteForeverPatch(this.#raw(v.id))),
@@ -929,13 +1017,13 @@ export class KeepService {
     });
   }
 
-  async emptyTrash(opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+  async emptyTrash(opts: { confirmed?: Confirmed } = {}): Promise<MutationResult> {
     return this.#mutate('keep_empty_trash', () => {
       const trashed = this.visible().filter((v) => v.trashed);
       if (!trashed.length) return { summary: 'the trash is already empty', nodes: [], created: [], notes: [] };
       const blocked = trashed.filter((v) => this.policy.writeBlock(v, (id) => this.#createdByServer.has(id)));
       const target = trashed.filter((v) => !blocked.includes(v));
-      this.#requireConfirm(true, opts.confirmed, { notes: target.map(candidate), skippedProtected: blocked.length }, `This deletes ${target.length} notes in the trash forever.`);
+      this.#confirm(opts.confirmed, [`This deletes ${target.length} note${target.length === 1 ? '' : 's'} in the trash forever.`], { notes: target.map(candidate), skippedProtected: blocked.length });
       return {
         summary: `Emptied the trash (${target.length} notes)${blocked.length ? `; kept ${blocked.length} protected` : ''}`,
         nodes: target.map((v) => deleteForeverPatch(this.#raw(v.id))),
@@ -947,18 +1035,12 @@ export class KeepService {
 
   // ------------------------------------------- images, versions and sharing
 
-  /** Collaborators other than this account. */
-  #othersOn(view: NoteView): string[] {
-    const me = this.email.toLowerCase();
-    return view.collaborators.map((c) => c.email).filter((e) => e.toLowerCase() !== me);
-  }
-
   /**
    * Attach an image. The attachment is created first, so Keep gives it a
    * serverId; then the bytes go up. When the upload fails, the empty
    * attachment is removed again, so the note never shows a broken image.
    */
-  async attachImage(ref: string, image: ImageFile, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+  async attachImage(ref: string, image: ImageFile, opts: { confirmed?: Confirmed } = {}): Promise<MutationResult> {
     const media = this.#media;
     if (!media?.uploadMedia) throw new UserError('unsupported', 'Attaching images is not available in this mode.');
     if (this.policy.opts.readOnly) throw new UserError('read_only', 'SuperKeep is running in read-only mode.');
@@ -967,8 +1049,8 @@ export class KeepService {
       const view = this.#writable(ref);
       const title = view.title || '(untitled)';
       if (view.trashed) throw new UserError('invalid', `"${title}" is in the trash. Restore it first (keep_update with trashed: false).`);
-      const others = this.#othersOn(view);
-      this.#requireConfirm(others.length > 0, opts.confirmed, { note: candidate(view), sharedWith: others }, `"${title}" is shared with ${others.join(', ')}: they will see the image too.`);
+      const others = this.#seenByOthers([view], 'the image');
+      this.#confirm(opts.confirmed, [others.reason], { note: candidate(view), ...(others.sharedWith ? { sharedWith: others.sharedWith } : {}) });
       const note = this.#raw(view.id);
       if (!note.serverId) throw new UserError('not_saved', 'Keep has not finished saving this note yet. Try again in a moment.');
       const blob = newImageBlob(note, { mimetype: image.mimetype, width: image.width, height: image.height, byteSize: image.bytes.length });
@@ -991,7 +1073,7 @@ export class KeepService {
       } catch (err) {
         await removeEmpty();
         if (err instanceof UserError) throw err;
-        throw new UserError('not_saved', `Could not reach Keep to add the image (${err instanceof Error ? err.message : String(err)}). Nothing was added.`);
+        throw new UserError('not_saved', `Could not reach Keep to add the image (${why(err)}). Nothing was added.`);
       }
       const stored = this.engine.get(blob.id);
       try {
@@ -999,7 +1081,7 @@ export class KeepService {
         await media.uploadMedia!(note.serverId, stored.serverId, image.bytes, image.mimetype);
       } catch (err) {
         await removeEmpty();
-        throw new UserError('not_saved', `Keep did not accept the image (${err instanceof Error ? err.message : String(err)}). Nothing was added.`);
+        throw new UserError('not_saved', `Keep did not accept the image (${why(err)}). Nothing was added.`);
       }
       this.views.update(this.engine.state, await this.engine.syncUnlocked());
       const after = this.engine.get(blob.id);
@@ -1035,17 +1117,24 @@ export class KeepService {
     return { view, serverId };
   }
 
-  /** Keep's own version history of a note (edits from every app and device), newest first. */
-  async versions(ref: string, limit = 20): Promise<{ view: NoteView; versions: VersionInfo[]; more: boolean }> {
+  /**
+   * Keep's own version history of a note (edits from every app and device),
+   * newest first. `before` is the `next` of the page before: Keep pages by
+   * revision number, and the versions that follow are older than that one.
+   */
+  async versions(ref: string, limit = 20, before?: string): Promise<{ view: NoteView; versions: VersionInfo[]; next: string | undefined }> {
     if (!this.#media?.revisions) throw new UserError('unsupported', 'Version history is not available in this mode.');
+    if (before !== undefined && !/^\d{1,15}$/.test(before)) throw new UserError('invalid', 'Use the next_cursor of the previous keep_versions call.');
     await this.refresh();
     const { view, serverId } = this.#historyNote(ref);
-    const page = await this.#media.revisions(serverId, { pageSize: Math.min(Math.max(limit, 1), 50) });
+    const page = await this.#media.revisions(serverId, { pageSize: Math.min(Math.max(limit, 1), 50), ...(before ? { fromRevision: before } : {}) });
     const names = new Map((page.contributors ?? []).map((c) => [String(c.id), c.name ?? 'unknown']));
     const versions = (page.revisionTiles ?? [])
       .filter((t) => t.revision !== undefined && t.revision !== null)
       .map((t) => ({ revision: String(t.revision), at: typeof t.timestamp === 'string' ? t.timestamp : undefined, by: (t.contributorIds ?? []).map((id) => names.get(String(id)) ?? 'unknown') }));
-    return { view, versions, more: !!page.nextPageToken };
+    // Keep names the revision to go on from only while older versions remain.
+    const next = page.nextRevision === undefined || page.nextRevision === null || !versions.length ? undefined : String(page.nextRevision);
+    return { view, versions, next };
   }
 
   /** The content of one past version. Keep's export has no title and no checked state for list items. */
@@ -1062,7 +1151,7 @@ export class KeepService {
    * Add or remove people on a note. Always asks first: sharing sends the note
    * to someone else's Keep, and Google emails them about it.
    */
-  async share(ref: string, change: { add?: string[] | undefined; remove?: string[] | undefined }, opts: { confirmed?: boolean } = {}): Promise<MutationResult> {
+  async share(ref: string, change: { add?: string[] | undefined; remove?: string[] | undefined }, opts: { confirmed?: Confirmed } = {}): Promise<MutationResult> {
     const norm = (list: string[] | undefined) => [...new Set((list ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean))];
     const add = norm(change.add);
     const remove = norm(change.remove);
@@ -1084,12 +1173,11 @@ export class KeepService {
       const skipped = [...add.filter((e) => current.has(e)).map((e) => `${e} already has it`), ...remove.filter((e) => !current.has(e)).map((e) => `${e} did not have it`)];
       if (!toAdd.length && !toRemove.length) return { summary: skipped.join('; '), nodes: [], created: [], notes: [view.id] };
       const what = [toAdd.length ? `share with ${toAdd.join(', ')}` : '', toRemove.length ? `stop sharing with ${toRemove.join(', ')}` : ''].filter(Boolean).join(' and ');
-      this.#requireConfirm(
-        true,
-        opts.confirmed,
-        { note: candidate(view), add: toAdd, remove: toRemove },
-        `This will ${what} "${title}".${toAdd.length ? ' They get the note in their Keep, can edit it, and Google emails them about it.' : ''}`,
-      );
+      this.#confirm(opts.confirmed, [`This will ${what} "${title}".${toAdd.length ? ' They get the note in their Keep, can edit it, and Google emails them about it.' : ''}`], {
+        note: candidate(view),
+        add: toAdd,
+        remove: toRemove,
+      });
       return {
         summary: `${what[0]!.toUpperCase()}${what.slice(1)}: "${title}"`,
         nodes: [patch(this.#raw(view.id), { shareRequests: [...toAdd.map((email) => ({ email, type: 'WR' as const })), ...toRemove.map((email) => ({ email, type: 'RM' as const }))] })],
@@ -1112,10 +1200,23 @@ export class KeepService {
 
   async history(limit = 20) {
     const entries = (await this.#journal?.entries()) ?? [];
+    // A change to a note that is hidden now is listed without its title or id.
+    const hidden = (id: string) => {
+      const view = this.views.get(id);
+      return !!view && this.policy.isHidden(view);
+    };
     return entries
       .slice(-limit)
       .reverse()
-      .map((e) => ({ id: e.id, at: e.at, tool: e.tool, summary: e.summary, notes: e.noteIds, undone: !!e.undone, undoOf: e.undoOf }));
+      .map((e) => ({
+        id: e.id,
+        at: e.at,
+        tool: e.tool,
+        summary: e.noteIds.some(hidden) ? 'A change to a note that is hidden from the assistant' : e.summary,
+        notes: e.noteIds.filter((id) => !hidden(id)),
+        undone: !!e.undone,
+        undoOf: e.undoOf,
+      }));
   }
 
   /** Undo one journal entry (default: the latest that is not undone and is not itself an undo). */
@@ -1130,6 +1231,16 @@ export class KeepService {
     if (entry.undone) throw new UserError('invalid', `Entry ${entry.id} was already undone.`);
     if (entry.tool === 'keep_delete_permanently' || entry.tool === 'keep_empty_trash') throw new UserError('unsupported', 'Notes deleted forever cannot be restored.');
     const result = await this.#mutate('keep_undo', () => {
+      // The rules of any other change: nothing goes back onto a note the model may not change now.
+      const touched = new Set(entry.noteIds);
+      for (const n of entry.before) touched.add(n.parentId && n.parentId !== 'root' ? n.parentId : n.id);
+      for (const noteId of touched) {
+        const view = this.views.get(noteId);
+        const block = view && this.policy.writeBlock(view, (created) => this.#createdByServer.has(created));
+        if (!view || !block) continue;
+        if (this.policy.isHidden(view)) throw new UserError('protected', 'This change cannot be undone here: it touched a note that is hidden from the assistant now.');
+        throw new UserError('protected', `Cannot undo: "${view.title || view.id}" ${block}`);
+      }
       const nodes: RawNode[] = [];
       const warnings: string[] = [];
       const created: string[] = [];
@@ -1221,6 +1332,9 @@ export class KeepService {
 // ------------------------------------------------------------------ helpers
 
 const newEntryId = () => randomBytes(4).toString('hex');
+
+/** Why something outside SuperKeep failed, in words safe to show: nothing that looks like a credential. */
+const why = (err: unknown) => scrubSecrets(err instanceof Error ? err.message : String(err));
 
 const SHARE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

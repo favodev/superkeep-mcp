@@ -5,9 +5,9 @@
 //
 // The optional path runs another build, e.g. an unpacked .mcpb bundle.
 //
-// Uses the default signed-in account. Creates one checklist and one label,
+// Uses the default signed-in account. Creates three notes and one label,
 // changes them, attaches an image and takes it off again, undoes, and leaves
-// the checklist in the trash. Exports to a temporary folder it deletes at the
+// the notes in the trash. Exports to a temporary folder it deletes at the
 // end. Prints only what it created itself and totals, never other notes.
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -109,12 +109,21 @@ try {
     const one = await call('keep_versions', { note: id, revision: v.data.versions[0].revision });
     check(!one.isError && one.data.kind === 'list' && Array.isArray(one.data.items), `keep_versions reads a version (${one.ms} ms)`, one.isError ? one.text : `${one.data.items.length} items`);
   }
+  // Older versions, page by page, with the cursor Keep hands out.
+  const v1 = await call('keep_versions', { note: id, limit: 1 });
+  if (v1.data.next_cursor) {
+    const v2 = await call('keep_versions', { note: id, limit: 1, cursor: v1.data.next_cursor });
+    check(!v2.isError && v2.data.versions?.length === 1 && v2.data.versions[0].revision !== v1.data.versions[0].revision, `keep_versions next page (${v2.ms} ms)`, v2.isError ? v2.text : '');
+  } else check(!v1.isError, 'keep_versions with one version has no next page', v1.isError ? v1.text : '');
 
   const folder = join(temp, 'export');
-  const ex = await call('keep_export', { folder, attachments: false, include_archived: false });
+  const exArgs = { folder, attachments: false, include_archived: false };
+  const ask = await call('keep_export', exArgs);
+  check(ask.data.status === 'confirmation_required' && !!ask.data.confirm_token, 'keep_export asks before writing to a new folder');
+  const ex = await call('keep_export', { ...exArgs, confirm_token: ask.data.confirm_token });
   check(!ex.isError && ex.data.notes?.written === ex.data.notes?.total && ex.data.notes.total > 0, `keep_export (${ex.ms} ms)`, ex.isError ? ex.text : `${ex.data.notes.total} notes`);
-  const ex2 = await call('keep_export', { folder, attachments: false, include_archived: false });
-  check(!ex2.isError && ex2.data.notes?.written === 0, `keep_export again writes nothing new (${ex2.ms} ms)`);
+  const ex2 = await call('keep_export', exArgs);
+  check(!ex2.isError && ex2.data.status === 'done' && ex2.data.notes?.written === 0, `keep_export again asks nothing and writes nothing new (${ex2.ms} ms)`);
 
   const t = await call('keep_update', { notes: [id, otherId, noteId], trashed: true });
   check(t.data.notes?.every((n: any) => n.trashed === true), 'keep_update trashed');
@@ -123,6 +132,13 @@ try {
   check(d1.data.status === 'confirmation_required' && !!d1.data.confirm_token, 'keep_delete_label asks first');
   const d2 = await call('keep_delete_label', { name: label, confirm_token: d1.data.confirm_token });
   check(d2.data.status === 'done', 'keep_delete_label with the token');
+  // Undo brings the label back, and back onto the note that had it.
+  const d3 = await call('keep_undo');
+  const relabelled = await call('keep_get', { notes: [id] });
+  check(d3.data.status === 'done' && relabelled.data.notes?.[0]?.labels?.includes(label), 'keep_undo of a label deletion gives the label back to its note', String(relabelled.data.notes?.[0]?.labels));
+  const d4 = await call('keep_delete_label', { name: label });
+  const d5 = await call('keep_delete_label', { name: label, confirm_token: d4.data.confirm_token });
+  check(d5.data.status === 'done', 'keep_delete_label again, to leave no label behind');
 
   const h = await call('keep_history', { limit: 20 });
   check(h.data.entries?.length >= 10, 'keep_history', `${h.data.entries?.length} entries`);

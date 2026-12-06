@@ -121,7 +121,7 @@ function rows(name: string, s: Schema, required: boolean, depth = 0): string[] {
 function section(t: Tool, optIn: string | undefined): string {
   const marks = [
     t.annotations?.readOnlyHint ? 'read-only' : 'changes notes',
-    t.annotations?.destructiveHint ? 'destructive, asks first' : '',
+    t.annotations?.destructiveHint ? 'can replace or remove content' : '',
     optIn ? `off unless enabled (${optIn})` : '',
   ].filter(Boolean);
   if (t.name === 'keep_login') marks[0] = 'signs in';

@@ -58,5 +58,13 @@ export async function buildSeed(): Promise<ReturnType<FakeKeep['toJSON']>> {
   await make({ kind: 'note', title: '', text: '' });
   const contacts = await make({ kind: 'note', title: 'Contactos', text: 'Gasfiter: +56 9 1234 5678' });
   await svc.update([contacts.notes[0]!.id], { trashed: true });
+  // A list of the user's own that another person reads and edits too.
+  const asado = await make({ kind: 'list', title: 'Asado del sábado', items: [{ text: 'carne' }, { text: 'ensaladas' }] });
+  fake.external(asado.notes[0]!.id, {
+    roleInfo: [
+      { email: EVAL_ACCOUNT, role: 'O' },
+      { email: 'beto@example.com', role: 'W' },
+    ],
+  });
   return fake.toJSON();
 }

@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { sweepStaleLogins } from '../auth/browser-login.ts';
 import { assertKeychain, deleteCredential, loadCredential, osKeychain } from '../auth/keychain.ts';
 import { AuthError } from '../auth/provider.ts';
 import { buildServer, newShared, type AppContext } from '../mcp/server.ts';
@@ -58,6 +59,10 @@ Serve options (or the SUPERKEEP_* variable in brackets):
   --protect-label <name>      Never change notes with this label [SUPERKEEP_PROTECT_LABELS]
   --hide-label <name>         Never show notes with this label [SUPERKEEP_HIDE_LABELS]
   --foreign-notes mark|hide   Notes shared with you: flag them or hide them [SUPERKEEP_FOREIGN_NOTES]
+  --trust-people a@x,b@y      Writing into notes shared only with these people does not ask
+                              first [SUPERKEEP_TRUSTED_PEOPLE]
+  --strict-confirm            Changes that ask first need the app's own confirmation window;
+                              apps without one cannot make them [SUPERKEEP_STRICT_CONFIRM=1]
   --confirm-threshold <n>     Ask before changing more than n notes or items (10) [SUPERKEEP_CONFIRM_THRESHOLD]
   --max-batch <n>             Most notes per call (50) [SUPERKEEP_MAX_BATCH]
   --journal-days <n>          Days of undo history (30) [SUPERKEEP_JOURNAL_DAYS]
@@ -88,6 +93,8 @@ async function serve(argv: string[]): Promise<void> {
     },
   };
   const shared = newShared();
+  // A sign-in folder left by a server that was killed holds a Google session: delete it now.
+  void sweepStaleLogins();
   const handle = serveStdio((ctx) => buildServer(app, shared, ctx.era), { onerror: (e) => err(`superkeep-mcp: ${e.message}`) });
 
   let closing = false;
@@ -102,6 +109,7 @@ async function serve(argv: string[]): Promise<void> {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  process.on('SIGHUP', shutdown);
   process.stdin.on('end', shutdown);
   process.stdin.on('close', shutdown);
 }

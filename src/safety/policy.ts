@@ -19,6 +19,10 @@ export interface PolicyOptions {
   hideLabels: string[];
   /** Notes owned by someone else: mark them untrusted, or hide them. */
   foreignNotes: 'mark' | 'hide';
+  /** Emails of people the user trusts: writing into notes shared only with them does not ask first. */
+  trustedPeople: string[];
+  /** Risky changes only where the app can show its own confirmation window; elsewhere they are refused. */
+  strictConfirm: boolean;
   /** Ask for confirmation above these counts. */
   confirm: { notes: number; itemsRemoved: number; itemsChecked: number };
   maxBatch: number;
@@ -34,6 +38,8 @@ export const defaultPolicy = (): PolicyOptions => ({
   protectLabels: [],
   hideLabels: [],
   foreignNotes: 'mark',
+  trustedPeople: [],
+  strictConfirm: false,
   confirm: { notes: 10, itemsRemoved: 10, itemsChecked: 25 },
   maxBatch: 50,
   journalDays: 30,
@@ -67,6 +73,24 @@ export class Policy {
     return !!by && by !== accountEmail.toLowerCase();
   }
 
+  /**
+   * The other people who can read this note and are not on the trusted list.
+   * Whatever is written into the note reaches them, so it is asked first.
+   */
+  audience(view: NoteView, accountEmail: string): string[] {
+    const me = accountEmail.toLowerCase();
+    const trusted = new Set(this.opts.trustedPeople.map((e) => e.trim().toLowerCase()));
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const c of view.collaborators) {
+      const email = c.email.trim().toLowerCase();
+      if (!email || email === me || trusted.has(email) || seen.has(email)) continue;
+      seen.add(email);
+      out.push(c.email);
+    }
+    return out;
+  }
+
   /** Why this note cannot be modified, or undefined when it can. */
   writeBlock(view: NoteView, createdByServer: (id: string) => boolean): string | undefined {
     if (this.opts.readOnly) return 'SuperKeep is running in read-only mode.';
@@ -79,8 +103,8 @@ export class Policy {
 
   /** Label names that must never be removed or renamed by the model (they enforce the policy). */
   isPolicyLabel(name: string): boolean {
-    const n = fold(name);
-    return [...this.opts.protectLabels, ...this.opts.hideLabels, ...(this.opts.scopeLabel ? [this.opts.scopeLabel] : [])].some((l) => fold(l) === n);
+    const n = fold(name.trim());
+    return [...this.opts.protectLabels, ...this.opts.hideLabels, ...(this.opts.scopeLabel ? [this.opts.scopeLabel] : [])].some((l) => fold(l.trim()) === n);
   }
 
   enabled(toolset: Toolset): boolean {

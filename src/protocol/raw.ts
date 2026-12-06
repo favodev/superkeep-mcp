@@ -114,5 +114,3 @@ export interface ChangesResponse {
   error?: { code?: number; message?: string; status?: string; [key: string]: unknown };
   [key: string]: unknown;
 }
-
-export const isTopLevel = (n: RawNode) => n.parentId === 'root';

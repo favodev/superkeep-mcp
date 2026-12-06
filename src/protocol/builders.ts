@@ -92,6 +92,4 @@ export function patch(serverNode: RawNode, changes: Partial<RawNode>, opts: { us
   return copy;
 }
 
-export const trashPatch = (n: RawNode) => patch(n, { timestamps: { ...n.timestamps, trashed: keepTime() } });
-export const restorePatch = (n: RawNode) => patch(n, { timestamps: { ...n.timestamps, trashed: EPOCH } });
 export const deleteForeverPatch = (n: RawNode) => patch(n, { timestamps: { ...n.timestamps, deleted: keepTime() } });

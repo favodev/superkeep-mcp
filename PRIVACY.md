@@ -12,7 +12,7 @@ SuperKeep runs on your computer. It has no server of its own, sends no telemetry
 
 Google handles that data under [Google's privacy policy](https://policies.google.com/privacy).
 
-The AI app you connect SuperKeep to (Claude, Cursor, VS Code…) receives the notes the AI reads, under that app's own privacy policy. When you share a note with someone, Google gives them the note and emails them about it. To keep notes away from the AI, use hidden labels (`SUPERKEEP_HIDE_LABELS`) or limit what it can change with read-only mode, protected labels or a scope label.
+The AI app you connect SuperKeep to (Claude, Cursor, VS Code…) receives the notes the AI reads, under that app's own privacy policy. When you share a note with someone, Google gives them the note and emails them about it. Whatever is written into a note that other people can read reaches those people, so SuperKeep asks you before the AI writes there, unless you listed them as people you trust (`SUPERKEEP_TRUSTED_PEOPLE`). To keep notes away from the AI, use hidden labels (`SUPERKEEP_HIDE_LABELS`) or limit what it can change with read-only mode, protected labels or a scope label.
 
 ## What SuperKeep stores on your computer
 
@@ -20,14 +20,14 @@ The AI app you connect SuperKeep to (Claude, Cursor, VS Code…) receives the no
 |---|---|---|
 | Google token for your account | The system keychain (Windows Credential Manager, macOS Keychain, Secret Service on Linux) | Protected by your operating system |
 | A copy of your notes, so search is fast and works offline | `cache.bin` in the data folder | Encrypted (AES-256-GCM) with a key kept in the keychain |
-| A journal of the changes made through SuperKeep, so they can be undone | `journal.jsonl` in the data folder | Encrypted with the same key; entries older than 30 days are removed (`SUPERKEEP_JOURNAL_DAYS`) |
+| A journal of the changes made through SuperKeep, so they can be undone | `journal.jsonl` in the data folder | Encrypted with the same key; entries older than 30 days are deleted each time SuperKeep starts (`SUPERKEEP_JOURNAL_DAYS`) |
 | Which accounts are signed in (email addresses only) | `accounts.json` in the data folder | Readable only by your user |
 
-Exports and backups are ordinary, unencrypted files in the folder you choose, so anyone who can open that folder can read them.
+Exports and backups are ordinary, unencrypted files in the folder you choose, so anyone who can open that folder can read them. When the AI exports to a folder for the first time, SuperKeep shows you the folder and asks before writing anything.
 
 The data folder is `%LOCALAPPDATA%\superkeep` on Windows, `~/Library/Application Support/superkeep` on macOS and `~/.local/state/superkeep` on Linux (or `SUPERKEEP_HOME` if set).
 
-SuperKeep never asks for, sees or stores your Google password. You sign in on Google's own page, in a temporary browser window that SuperKeep deletes when it closes.
+SuperKeep never asks for, sees or stores your Google password. You sign in on Google's own page, in a temporary browser window whose files SuperKeep deletes when it closes. If SuperKeep is stopped before it can, they are deleted the next time it starts.
 
 ## Deleting everything
 

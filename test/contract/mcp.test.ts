@@ -34,6 +34,8 @@ type Era = 'legacy' | 'modern';
 interface Options {
   era?: Era;
   elicit?: 'accept' | 'decline' | undefined;
+  /** Runs when the app's confirmation window opens, before the answer: what happens while the user reads it. */
+  onElicit?: (round: number, fake: FakeKeep) => void;
   policy?: Partial<PolicyOptions>;
   signedIn?: boolean;
   /** keep_login's browser sign-in; it may call signIn() of the result to flip the account on. */
@@ -71,6 +73,7 @@ async function connect(opts: Options = {}) {
   if (opts.elicit) {
     client.setRequestHandler('elicitation/create', async (req) => {
       elicited.push(req.params.message);
+      opts.onElicit?.(elicited.length, fake);
       return opts.elicit === 'accept' ? { action: 'accept', content: { confirm: true } } : { action: 'decline' };
     });
   }
@@ -116,6 +119,9 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
       expect(t.annotations?.readOnlyHint, t.name).toBeTypeOf('boolean');
       expect(t.name.length).toBeLessThanOrEqual(64);
     }
+    // Tools that can replace or remove content say so; the ones that only add do not.
+    const destructive = tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort();
+    expect(destructive).toEqual(['keep_delete_label', 'keep_remove_items', 'keep_undo', 'keep_update', 'keep_update_items']);
     expect(client.getInstructions()).toContain('keep_overview');
     expect(client.getServerVersion()?.icons?.[0]?.src).toMatch(/^data:image\/png;base64,/);
   });
@@ -244,6 +250,132 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
     expect((await call('keep_manage_labels')).data.labels).toEqual([{ name: 'Viejo', notes: 1 }]);
   });
 
+  it('pages on when notes are deleted between pages: nothing twice, no empty page', async () => {
+    const { call, fake } = await connect({ era });
+    for (let k = 0; k < 7; k++) await call('keep_create', { title: `Nota ${k}` });
+    const order: string[] = (await call('keep_search', { limit: 50 })).data.results.map((r: any) => r.id);
+    const first = await call('keep_search', { limit: 2 });
+    expect(first.data.results.map((r: any) => r.id)).toEqual(order.slice(0, 2));
+    // Another device deletes the whole second page and the last note.
+    for (const id of [order[2]!, order[3]!, order[6]!]) fake.seed({ id, parentId: 'root', timestamps: { deleted: new Date().toISOString() } });
+    const second = await call('keep_search', { cursor: first.data.next_cursor, limit: 2 });
+    expect(second.data.results.map((r: any) => r.id)).toEqual(order.slice(4, 6));
+    // Only deleted notes were left: there is no page of nothing to ask for.
+    expect(second.data.next_cursor).toBeUndefined();
+  });
+
+  it('reads a long note in parts with text_from, and only then lets its text be replaced', async () => {
+    const { call, fake } = await connect({ era });
+    const { data } = await call('keep_create', { title: 'Larga', text: 'corta' });
+    const id = data.notes[0].id;
+    // The long text is written in the Keep app: nothing of it was read here yet.
+    const text = Array.from({ length: 2000 }, (_, k) => `línea ${k} 📝`).join('\n');
+    fake.external([...fake.store.values()].find((s) => s.node.parentId === id)!.node.id, { text });
+    const replace = () => call('keep_update', { notes: [id], text: { mode: 'replace', value: 'nuevo' } });
+
+    let part = (await call('keep_get', { notes: [id] })).data.notes[0];
+    expect(part).toMatchObject({ textTruncated: true, textLength: text.length });
+    expect(part.textFrom).toBeUndefined();
+    expect(part.text.length).toBeLessThanOrEqual(12_000);
+    // Only the first part was read: the rest must not be overwritten unseen.
+    expect((await replace()).text).toMatch(/^conflict: /);
+    let read = part.text as string;
+    for (let rounds = 0; part.textNext !== undefined; rounds++) {
+      expect(rounds).toBeLessThan(10);
+      part = (await call('keep_get', { notes: [id], text_from: part.textNext })).data.notes[0];
+      expect(part.textFrom).toBe(read.length);
+      read += part.text;
+    }
+    expect(read).toBe(text);
+    expect(part.textTruncated).toBeUndefined();
+    expect((await call('keep_get', { notes: [id, 'Otra'], text_from: 10 })).text).toMatch(/^invalid: text_from continues one note/);
+    expect((await replace()).data.status).toBe('done');
+  });
+
+  it('asks again, with the new preview, when the notes changed after the one the user saw', async () => {
+    const { call, fake, svc } = await connect({ era, policy: { confirm: { notes: 10, itemsRemoved: 1, itemsChecked: 25 } } });
+    const { data } = await call('keep_create', { title: 'L', items: [{ text: 'a', checked: true }, { text: 'b', checked: true }, 'c'] });
+    const note = data.notes[0].id;
+    const pending = await call('keep_remove_items', { note, checked: true });
+    expect(pending.data.preview.items).toEqual(['a', 'b']);
+
+    // While the user reads the preview, "c" is checked on the phone.
+    fake.external(svc.resolve(note).items.find((i) => i.text === 'c')!.id, { checked: true });
+    const moved = await call('keep_remove_items', { note, checked: true, confirm_token: pending.data.confirm_token });
+    expect(moved.data.status).toBe('confirmation_required');
+    expect(moved.data.summary).toContain('The notes changed after the last preview');
+    expect(moved.data.preview.items).toEqual(['a', 'b', 'c']);
+    expect((await call('keep_get', { notes: [note] })).data.notes[0].items).toHaveLength(3);
+
+    const done = await call('keep_remove_items', { note, checked: true, confirm_token: moved.data.confirm_token });
+    expect(done.data.status).toBe('done');
+    expect(done.data.notes[0].items).toEqual([]);
+  });
+
+  it("shows the app's window again when the notes change while it is open", async () => {
+    let note = '';
+    const { call, elicited, svc } = await connect({
+      era,
+      elicit: 'accept',
+      policy: { confirm: { notes: 10, itemsRemoved: 1, itemsChecked: 25 } },
+      onElicit: (round, fake) => {
+        if (round === 1) fake.external(svc.resolve(note).items.find((i) => i.text === 'c')!.id, { checked: true });
+      },
+    });
+    const { data } = await call('keep_create', { title: 'L', items: [{ text: 'a', checked: true }, { text: 'b', checked: true }, 'c'] });
+    note = data.notes[0].id;
+    const done = await call('keep_remove_items', { note, checked: true });
+    expect(elicited).toHaveLength(2);
+    expect(elicited[0]).toContain('This removes 2 items.');
+    expect(elicited[1]).toContain('This removes 3 items. The notes changed after the last preview');
+    expect(done.data.status).toBe('done');
+    expect(done.data.notes[0].items).toEqual([]);
+  });
+
+  it('with strict confirmation, makes a risky change only when the app itself can ask', async () => {
+    const policy = { strictConfirm: true, confirm: { notes: 10, itemsRemoved: 1, itemsChecked: 25 } };
+    const plain = await connect({ era, policy });
+    const { data } = await plain.call('keep_create', { title: 'L', items: ['a', 'b', 'c'] });
+    const refused = await plain.call('keep_remove_items', { note: data.notes[0].id, items: ['a', 'b'] });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^unsupported: This removes 2 items\./);
+    expect(refused.text).toContain('SUPERKEEP_STRICT_CONFIRM');
+    expect(refused.data?.confirm_token).toBeUndefined();
+    expect(refused.text).not.toContain('ck_');
+    expect((await plain.call('keep_get', { notes: [data.notes[0].id] })).data.notes[0].items).toHaveLength(3);
+    // What needs no confirmation still works.
+    expect((await plain.call('keep_remove_items', { note: data.notes[0].id, items: ['a'] })).data.status).toBe('done');
+
+    const withWindow = await connect({ era, elicit: 'accept', policy });
+    const made = await withWindow.call('keep_create', { title: 'L', items: ['a', 'b', 'c'] });
+    const done = await withWindow.call('keep_remove_items', { note: made.data.notes[0].id, items: ['a', 'b'] });
+    expect(done.data.status).toBe('done');
+    expect(withWindow.elicited).toHaveLength(1);
+  });
+
+  it('asks before writing into a note other people can read, unless they are trusted', async () => {
+    const share = (fake: FakeKeep, id: string) => fake.external(id, { roleInfo: [{ email: 'me@example.com', role: 'O' }, { email: 'ana@example.com', role: 'W' }] });
+    const { call, fake } = await connect({ era });
+    const { data } = await call('keep_create', { title: 'Compras', items: ['pan'] });
+    const note = data.notes[0].id;
+    share(fake, note);
+    // Personal changes and checks hand nothing new to anybody: no question.
+    expect((await call('keep_update', { notes: [note], color: 'green', pinned: true })).data.status).toBe('done');
+    expect((await call('keep_update_items', { note, changes: [{ item: 'pan', checked: true }] })).data.status).toBe('done');
+    const pending = await call('keep_add_items', { note, items: ['regalo sorpresa'] });
+    expect(pending.data.status).toBe('confirmation_required');
+    expect(pending.data.summary).toContain('"Compras" is shared with ana@example.com');
+    expect(pending.data.preview).toMatchObject({ add: ['regalo sorpresa'], sharedWith: ['ana@example.com'] });
+    expect((await call('keep_get', { notes: [note] })).data.notes[0].items).toHaveLength(1);
+    const done = await call('keep_add_items', { note, items: ['regalo sorpresa'], confirm_token: pending.data.confirm_token });
+    expect(done.data.status).toBe('done');
+
+    const trusting = await connect({ era, policy: { trustedPeople: ['ana@example.com'] } });
+    const made = await trusting.call('keep_create', { title: 'Compras', items: ['pan'] });
+    share(trusting.fake, made.data.notes[0].id);
+    expect((await trusting.call('keep_add_items', { note: made.data.notes[0].id, items: ['leche'] })).data.status).toBe('done');
+  });
+
   it('undoes through keep_history and keep_undo', async () => {
     const { call } = await connect({ era });
     const { data } = await call('keep_create', { title: 'Antes' });
@@ -293,21 +425,72 @@ describe('images, versions, export and sharing over MCP', () => {
     expect(one.data).toEqual({ note_id: id, title: 'Receta', revision: '3', kind: 'note', text: 'harina\nsal' });
   });
 
+  it('pages through older versions with next_cursor', async () => {
+    const { call, media } = await connect();
+    const { data } = await call('keep_create', { title: 'Receta', text: 'harina' });
+    const id = data.notes[0].id;
+    const tiles = Array.from({ length: 5 }, (_, k) => ({ revision: String(9 - k), timestamp: `2026-12-0${5 - k}T10:00:00Z`, contributorIds: ['0'] }));
+    media.history.set(`srv-${id}`, { page: { revisionTiles: tiles, contributors: [{ id: '0', name: 'Demo' }] }, html: {} });
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 3; page++) {
+      const r = await call('keep_versions', { note: id, limit: 2, ...(cursor ? { cursor } : {}) });
+      seen.push(...r.data.versions.map((v: any) => v.revision));
+      cursor = r.data.next_cursor;
+    }
+    expect(seen).toEqual(['9', '8', '7', '6', '5']);
+    expect(cursor).toBeUndefined();
+  });
+
   it('exports to a folder, then only what changed, and works in read-only mode', async () => {
     const { call } = await connect();
     await call('keep_create', { title: 'Uno', text: 'a' });
     await call('keep_create', { title: 'Dos', items: ['x'] });
     const folder = join(dir, 'Keep export');
-    const first = await call('keep_export', { folder, format: 'obsidian' });
-    expect(first.data).toMatchObject({ folder, format: 'obsidian', notes: { written: 2, unchanged: 0, removed: 0, total: 2 }, attachments: { downloaded: 0, failed: 0, pending: 0 } });
+    // A folder the model named: the user sees where the notes would go before anything is written.
+    const pending = await call('keep_export', { folder, format: 'obsidian' });
+    expect(pending.data).toMatchObject({ status: 'confirmation_required', preview: { folder, format: 'obsidian' } });
+    expect(pending.data.summary).toContain('not encrypted');
+    await expect(readdir(folder)).rejects.toThrow();
+    const elsewhere = await call('keep_export', { folder: join(dir, 'Otra'), format: 'obsidian', confirm_token: pending.data.confirm_token });
+    expect(elsewhere.isError).toBe(true);
+    await expect(readdir(join(dir, 'Otra'))).rejects.toThrow();
+
+    const again = await call('keep_export', { folder, format: 'obsidian' });
+    const first = await call('keep_export', { folder, format: 'obsidian', confirm_token: again.data.confirm_token });
+    expect(first.data).toMatchObject({ status: 'done', folder, format: 'obsidian', notes: { written: 2, unchanged: 0, removed: 0, total: 2 }, attachments: { downloaded: 0, failed: 0, pending: 0 } });
     expect((await readdir(folder)).sort()).toEqual(['.superkeep-export.json', 'Dos.md', 'Uno.md']);
-    expect((await call('keep_export', { folder, format: 'obsidian' })).data.notes).toMatchObject({ written: 0, unchanged: 2 });
+    // The folder holds this account's export now: updating it asks nothing.
+    const second = await call('keep_export', { folder, format: 'obsidian' });
+    expect(second.data).toMatchObject({ status: 'done', notes: { written: 0, unchanged: 2 } });
     const wrong = await call('keep_export', { folder, format: 'json' });
     expect(wrong.text).toMatch(/^invalid: .*holds an export in obsidian format/);
 
-    const readOnly = await connect({ policy: { readOnly: true } });
+    const readOnly = await connect({ policy: { readOnly: true }, elicit: 'accept' });
     readOnly.fake.seed({ id: 'n-ro', type: 'NOTE', parentId: 'root', title: 'Solo lectura', timestamps: { created: '2026-12-01T00:00:00.000Z', updated: '2026-12-01T00:00:00.000Z' } });
     expect((await readOnly.call('keep_export', { folder: join(dir, 'ro') })).data.notes.written).toBe(1);
+    expect(readOnly.elicited).toHaveLength(1);
+    expect(readOnly.elicited[0]).toContain(join(dir, 'ro'));
+  });
+
+  it('writes nothing when the user says no to the folder', async () => {
+    const { call } = await connect({ elicit: 'decline' });
+    await call('keep_create', { title: 'Uno', text: 'a' });
+    const r = await call('keep_export', { folder: join(dir, 'No') });
+    expect(r.data.status).toBe('cancelled');
+    await expect(readdir(join(dir, 'No'))).rejects.toThrow();
+  });
+
+  it('refuses folders and files on a network share, before reading or writing anything', async () => {
+    const { call } = await connect({ elicit: 'accept' });
+    const { data } = await call('keep_create', { title: 'Pizarra', text: '' });
+    for (const folder of ['\\\\fileserver\\share\\Keep', '//fileserver/share/Keep']) {
+      const r = await call('keep_export', { folder });
+      expect(r.isError).toBe(true);
+      expect(r.text).toMatch(/^invalid: Give a folder on this computer/);
+    }
+    const image = await call('keep_attach_image', { note: data.notes[0].id, path: '\\\\fileserver\\share\\foto.png' });
+    expect(image.text).toMatch(/^invalid: Give a file on this computer/);
   });
 
   it('shares only after the user agrees, with a token bound to the people', async () => {

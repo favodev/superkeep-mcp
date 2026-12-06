@@ -73,7 +73,7 @@ export function registerWriteTools(host: ToolHost): void {
     {
       title: 'Change notes',
       description:
-        'Change one note, or apply the same change to several (up to 50; more than 10 asks the user first). Text: "append"/"prepend" add a line; "edit" swaps an exact snippet like find-and-replace (fails if the snippet is missing, or appears more than once unless all: true); "replace" rewrites everything and needs keep_get first. Also title, color, pinned, archived, trashed (true moves to the trash, false restores) and labels {add, remove, set}. kind converts: "list" turns each line into a checklist item ("- [x] milk" lines start checked), "note" joins the items as lines (checked state is lost). On shared notes color, pin, archive and labels are personal: collaborators do not see them. For checklist items use keep_add_items or keep_update_items. keep_undo reverts.',
+        'Change one note, or apply the same change to several (up to 50; more than 10 asks the user first). Text: "append"/"prepend" add a line; "edit" swaps an exact snippet like find-and-replace (fails if the snippet is missing, or appears more than once unless all: true); "replace" rewrites everything and needs keep_get first. Also title, color, pinned, archived, trashed (true moves to the trash, false restores) and labels {add, remove, set}. kind converts: "list" turns each line into a checklist item ("- [x] milk" lines start checked), "note" joins the items as lines (checked state is lost). On shared notes color, pin, archive and labels are personal: collaborators do not see them, while a new title or text reaches them, so that asks the user first. For checklist items use keep_add_items or keep_update_items. keep_undo reverts.',
       input: z.object({
         notes: z.array(noteRef).min(1).max(50),
         kind: z.enum(['note', 'list']).optional().describe('Convert between text note and checklist'),
@@ -88,7 +88,8 @@ export function registerWriteTools(host: ToolHost): void {
         confirm_token: confirmToken,
       }),
       output: mutationOut,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      // It can replace a text and move notes to the trash; keep_undo reverts both.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args, ctx) =>
       runChange(host, ctx, 'keep_update', args, (confirmed) =>
@@ -117,19 +118,20 @@ export function registerWriteTools(host: ToolHost): void {
     {
       title: 'Add checklist items',
       description:
-        'Add items to a checklist. By default an item already open in the list is skipped and a matching checked one is unchecked again (dedupe: false always adds). position: "bottom" (default), "top", {"after": item} (lands after that item and its nested items) or {"before": item}. indent: true nests under the item above, one level deep.',
+        'Add items to a checklist. By default an item already open in the list is skipped and a matching checked one is unchecked again (dedupe: false always adds). position: "bottom" (default), "top", {"after": item} (lands after that item and its nested items) or {"before": item}. indent: true nests under the item above, one level deep. Asks the user first when other people can read the list.',
       input: z.object({
         note: noteRef,
         items: z.array(itemInput).min(1).max(200),
         position: position.optional(),
         dedupe: z.boolean().optional().describe('Default true'),
+        confirm_token: confirmToken,
       }),
       output: mutationOut,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (args, ctx) =>
-      runChange(host, ctx, 'keep_add_items', args, () =>
-        svc.addItems(args.note, args.items.map(toItem), { placement: args.position as ItemPlacementInput | undefined, dedupe: args.dedupe }),
+      runChange(host, ctx, 'keep_add_items', args, (confirmed) =>
+        svc.addItems(args.note, args.items.map(toItem), { placement: args.position as ItemPlacementInput | undefined, dedupe: args.dedupe, confirmed }),
       ),
   );
 
@@ -140,7 +142,7 @@ export function registerWriteTools(host: ToolHost): void {
     {
       title: 'Change checklist items',
       description:
-        'Check, uncheck, rename, indent, unindent or move items of a checklist, referenced by id or exact text. to_list moves an item and its nested items to another checklist (move then places it there). Keep rules: checking an item checks its nested items too; unchecking a nested item unchecks its parent; nesting is one level and the first item cannot be indented. check_all / uncheck_all act on every item. More than 25 checks at once asks the user first.',
+        'Check, uncheck, rename, indent, unindent or move items of a checklist, referenced by id or exact text. to_list moves an item and its nested items to another checklist (move then places it there). Keep rules: checking an item checks its nested items too; unchecking a nested item unchecks its parent; nesting is one level and the first item cannot be indented. check_all / uncheck_all act on every item. Asks the user first for more than 25 checks at once, and for new text or moved items that other people would read.',
       input: z.object({
         note: noteRef,
         changes: z
@@ -161,7 +163,8 @@ export function registerWriteTools(host: ToolHost): void {
         confirm_token: confirmToken,
       }),
       output: mutationOut,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      // It can replace the text of an item; keep_undo reverts it.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args, ctx) =>
       runChange(host, ctx, 'keep_update_items', args, (confirmed) =>

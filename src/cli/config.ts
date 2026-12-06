@@ -58,6 +58,8 @@ export const SERVE_OPTIONS = {
   'protect-label': { type: 'string', multiple: true },
   'hide-label': { type: 'string', multiple: true },
   'foreign-notes': { type: 'string' },
+  'trust-people': { type: 'string', multiple: true },
+  'strict-confirm': { type: 'boolean' },
   'confirm-threshold': { type: 'string' },
   'max-batch': { type: 'string' },
   'journal-days': { type: 'string' },
@@ -88,6 +90,10 @@ export function parseServe(argv: string[], env: NodeJS.ProcessEnv = process.env)
   const foreign = values['foreign-notes'] ?? (env.SUPERKEEP_FOREIGN_NOTES || (truthy(env.SUPERKEEP_HIDE_SHARED) ? 'hide' : 'mark'));
   if (foreign !== 'mark' && foreign !== 'hide') throw new ConfigError('--foreign-notes must be "mark" or "hide".');
 
+  const trusted = values['trust-people'] ? list(values['trust-people']) : list([env.SUPERKEEP_TRUSTED_PEOPLE]);
+  const notEmails = trusted.filter((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  if (notEmails.length) throw new ConfigError(`--trust-people takes email addresses (got ${notEmails.join(', ')}).`);
+
   const threshold = int('--confirm-threshold', values['confirm-threshold'] ?? env.SUPERKEEP_CONFIRM_THRESHOLD, 1, 1000);
   const policy: PolicyOptions = {
     ...base,
@@ -97,6 +103,8 @@ export function parseServe(argv: string[], env: NodeJS.ProcessEnv = process.env)
     protectLabels: values['protect-label'] ? list(values['protect-label']) : list([env.SUPERKEEP_PROTECT_LABELS]),
     hideLabels: values['hide-label'] ? list(values['hide-label']) : list([env.SUPERKEEP_HIDE_LABELS]),
     foreignNotes: foreign,
+    trustedPeople: trusted.map((e) => e.toLowerCase()),
+    strictConfirm: values['strict-confirm'] ?? truthy(env.SUPERKEEP_STRICT_CONFIRM),
     confirm: threshold ? { notes: threshold, itemsRemoved: threshold, itemsChecked: Math.max(threshold, base.confirm.itemsChecked) } : base.confirm,
     maxBatch: int('--max-batch', values['max-batch'] ?? env.SUPERKEEP_MAX_BATCH, 1, 500) ?? base.maxBatch,
     journalDays: int('--journal-days', values['journal-days'] ?? env.SUPERKEEP_JOURNAL_DAYS, 1, 365) ?? base.journalDays,

@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "superkeep-mcp",
   "display_name": "SuperKeep",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Google Keep for your AI: search, read, write and organize notes, checklists and labels.",
   "long_description": "SuperKeep connects Claude and other MCP clients to your Google Keep. Search every note (accents and typos forgiven, text inside images included), read and edit notes and checklists, attach images, organize labels, colors, pins and archive, see each note's version history and export your notes to Markdown, Obsidian or JSON. Every change is journaled and can be undone. Risky changes ask first. Sign in once from the chat (Google's own sign-in page opens in a browser window) or with `npx superkeep-mcp login`; your token stays in the system keychain and your notes in an encrypted local copy.\n\nNot affiliated with, endorsed by or sponsored by Google. Google Keep is a trademark of Google LLC.",
   "author": {
@@ -31,6 +31,8 @@
         "SUPERKEEP_HIDE_LABELS": "${user_config.hide_labels}",
         "SUPERKEEP_SCOPE_LABEL": "${user_config.scope_label}",
         "SUPERKEEP_HIDE_SHARED": "${user_config.hide_shared}",
+        "SUPERKEEP_TRUSTED_PEOPLE": "${user_config.trusted_people}",
+        "SUPERKEEP_STRICT_CONFIRM": "${user_config.strict_confirm}",
         "SUPERKEEP_CONFIRM_THRESHOLD": "${user_config.confirm_threshold}"
       }
     }
@@ -127,6 +129,20 @@
       "type": "boolean",
       "title": "Hide notes shared with me",
       "description": "Notes owned by other people are hidden instead of flagged as untrusted.",
+      "required": false,
+      "default": false
+    },
+    "trusted_people": {
+      "type": "string",
+      "title": "People you trust",
+      "description": "Comma-separated email addresses. Before writing into a note that other people can read, the AI asks you; it does not ask when everyone on the note is listed here.",
+      "required": false,
+      "default": ""
+    },
+    "strict_confirm": {
+      "type": "boolean",
+      "title": "Strict confirmation",
+      "description": "Changes that ask first are made only when this app shows SuperKeep's own confirmation window. Without that window they are refused, instead of the AI asking you in the chat.",
       "required": false,
       "default": false
     },

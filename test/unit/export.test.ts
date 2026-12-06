@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SyncEngine } from '../../src/protocol/sync.ts';
 import { Policy } from '../../src/safety/policy.ts';
 import { UserError } from '../../src/services/errors.ts';
-import { expandHome, exportNotes, MANIFEST, safeName, type ExportOptions } from '../../src/services/export.ts';
+import { expandHome, exportNotes, holdsExport, isNetworkPath, MANIFEST, safeName, type ExportOptions } from '../../src/services/export.ts';
 import { KeepService } from '../../src/services/keep.ts';
 import { obsidianTag } from '../../src/services/markdown.ts';
 import { newKey } from '../../src/store/crypto.ts';
@@ -211,6 +211,19 @@ describe('exportNotes', () => {
     expect(await code(exportNotes({ ...svc.exportSource(), account: 'other@example.com' }, options()))).toMatch(/^invalid: .*another account/);
     await writeFile(join(out, MANIFEST), '{ broken');
     expect(await code(exportNotes(svc.exportSource(), options()))).toMatch(/^invalid: .*damaged/);
+  });
+
+  it('knows a folder that already holds this account\'s export, and a path on another computer', async () => {
+    const { svc } = await setup();
+    await svc.create({ kind: 'note', title: 'Nota', text: 'x' });
+    expect(await holdsExport(out, 'me@example.com')).toBe(false);
+    await exportNotes(svc.exportSource(), options());
+    expect(await holdsExport(out, 'Me@Example.com')).toBe(true);
+    expect(await holdsExport(out, 'other@example.com')).toBe(false);
+    expect(await holdsExport(dir, 'me@example.com')).toBe(false);
+
+    for (const path of ['\\\\server\\share\\Keep', '//server/share/Keep', ' \\\\10.0.0.5\\c$', '\\\\?\\UNC\\server\\share']) expect(isNetworkPath(path)).toBe(true);
+    for (const path of ['C:\\Users\\me\\Keep', '/home/me/Keep', '~/Keep', '\\\\?\\C:\\Users\\me\\Keep']) expect(isNetworkPath(path)).toBe(false);
   });
 
   it('never touches a file outside the folder, whatever the manifest says', async () => {

@@ -30,6 +30,8 @@ export class FakeKeep implements ChangesClient {
   loseNextResponse: Error | undefined;
   /** When set, this many calls after the next one fail too (an outage). */
   outageCalls = 0;
+  /** Notes (top-level ids) whose writes Keep answers with a failure and does not apply. */
+  readonly refuse = new Set<string>();
 
   async changes(req: ChangesRequest): Promise<ChangesResponse> {
     this.requests.push(structuredClone(req));
@@ -59,12 +61,13 @@ export class FakeKeep implements ChangesClient {
       const retyped = new Set(req.nodes.filter((n) => n.parentId === 'root' && n.type && this.get(n.id) && this.get(n.id)!.type !== n.type).map((n) => n.id));
       const dropped = [...this.store.values()].filter((s) => !s.tombstone && retyped.has(s.node.parentId ?? '')).map((s) => s.node);
       for (const n of req.nodes) {
-        this.#write(n);
-        touchedNotes.add(n.parentId === 'root' ? n.id : (n.parentId ?? n.id));
+        const note = n.parentId === 'root' ? n.id : (n.parentId ?? n.id);
+        touchedNotes.add(note);
+        if (!this.refuse.has(note)) this.#write(n);
       }
       for (const old of dropped) this.#write({ id: old.id, parentId: old.parentId, timestamps: { deleted: new Date().toISOString() } });
       this.#checkedRule(req.nodes);
-      for (const id of touchedNotes) writeResults.push({ id, status: 'SUCCESS' });
+      for (const id of touchedNotes) writeResults.push({ id, status: this.refuse.has(id) ? 'INVALID' : 'SUCCESS' });
     }
     if (req.labels) {
       this.labels = structuredClone(req.labels).filter((l) => !isSet(l.timestamps?.deleted));
@@ -204,8 +207,16 @@ export class FakeMedia implements MediaClient {
     return { bytes: file.bytes, contentType: file.mimetype };
   }
 
-  async revisions(noteServerId: string): Promise<RevisionPage> {
-    return this.history.get(noteServerId)?.page ?? { revisionTiles: [] };
+  /**
+   * Pages like Keep (checked 2026-12-05): pageSize tiles, newest first, the
+   * ones below fromRevision when it is given; nextRevision (the last revision
+   * of the page) only while older ones remain.
+   */
+  async revisions(noteServerId: string, opts: { pageSize?: number; fromRevision?: string } = {}): Promise<RevisionPage> {
+    const { nextRevision: _seeded, ...head } = this.history.get(noteServerId)?.page ?? { revisionTiles: [] };
+    const older = (head.revisionTiles ?? []).filter((t) => opts.fromRevision === undefined || Number(t.revision) < Number(opts.fromRevision));
+    const tiles = older.slice(0, opts.pageSize ?? 20);
+    return { ...head, revisionTiles: tiles, ...(tiles.length < older.length ? { nextRevision: Number(tiles[tiles.length - 1]!.revision) } : {}) };
   }
 
   async revisionHtml(noteServerId: string, revision: string): Promise<string> {

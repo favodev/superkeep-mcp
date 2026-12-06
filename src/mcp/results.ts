@@ -2,6 +2,7 @@
 // that tell the model what to do next.
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { AuthError } from '../auth/provider.ts';
+import { scrubSecrets } from '../auth/secrets.ts';
 import { KeepHttpError } from '../protocol/http.ts';
 import { UserError } from '../services/errors.ts';
 
@@ -36,6 +37,7 @@ export function errorResult(err: unknown): CallToolResult {
     if (err.status === 401 || err.status === 403) return fail('auth', `Google refused the request (${err.status}). ${SIGN_IN_AGAIN}`);
     return fail('keep_unavailable', `Google Keep answered ${err.status}. Try again in a moment.`);
   }
-  const message = err instanceof Error ? err.message : String(err);
+  // Text SuperKeep did not write: nothing that looks like a credential goes through.
+  const message = scrubSecrets(err instanceof Error ? err.message : String(err));
   return fail('internal', `Unexpected error: ${message.slice(0, 300)}`);
 }

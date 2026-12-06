@@ -80,7 +80,8 @@ export function registerManageTools(host: ToolHost): void {
         'Revert changes from keep_history: the latest one not yet undone by default, a given id, or the last `count`. Puts back the previous fields on the current note (edits made since in other fields survive), re-creates removed items and labels, and moves notes the change created to the trash. Notes deleted forever cannot come back.',
       input: z.object({ id: z.string().optional(), count: z.number().int().min(1).max(10).optional().describe('Undo the last N changes (default 1)') }),
       output: mutationOut,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      // It puts earlier content back over the current one, and moves notes a change created to the trash.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       if (args.id && args.count && args.count > 1) throw new UserError('invalid', 'Give either id or count, not both.');

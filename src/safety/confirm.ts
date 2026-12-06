@@ -1,8 +1,22 @@
 // Confirmation tokens for risky changes when the client cannot show a form:
 // the tool returns a preview plus a token; calling it again with the same
 // arguments and the token performs the change. Tokens are random, single use,
-// expire in 10 minutes and are bound to the account and the exact arguments.
+// expire in 10 minutes and are bound to the account, the exact arguments and
+// the preview the user was shown: if the notes changed in between, the change
+// is not made and a new preview goes out.
 import { createHash, randomBytes } from 'node:crypto';
+
+/**
+ * How a caller says a risky change was confirmed. `true`: whatever it turns
+ * out to be (the user's own terminal). A string: only if the change still
+ * matches the preview with this fingerprint. Anything else: not confirmed.
+ */
+export type Confirmed = boolean | string | undefined;
+
+/** Fingerprint of what the user was asked to confirm. */
+export function previewFingerprint(message: string, preview: unknown): string {
+  return createHash('sha256').update(JSON.stringify([message, preview ?? null])).digest('hex');
+}
 
 const TTL_MS = 10 * 60_000;
 
@@ -23,27 +37,31 @@ export function argsHash(tool: string, account: string, args: Record<string, unk
 }
 
 export class ConfirmationTokens {
-  readonly #pending = new Map<string, { hash: string; expires: number }>();
+  readonly #pending = new Map<string, { hash: string; fingerprint: string; expires: number }>();
   readonly #now: () => number;
 
   constructor(now: () => number = Date.now) {
     this.#now = now;
   }
 
-  issue(hash: string): string {
+  /** A token for these arguments and for the preview with this fingerprint. */
+  issue(hash: string, fingerprint: string): string {
     this.#sweep();
     const token = `ck_${randomBytes(12).toString('base64url')}`;
-    this.#pending.set(token, { hash, expires: this.#now() + TTL_MS });
+    this.#pending.set(token, { hash, fingerprint, expires: this.#now() + TTL_MS });
     return token;
   }
 
-  /** True once for a valid token issued for exactly these arguments. */
-  consume(token: string | undefined, hash: string): boolean {
-    if (!token) return false;
+  /**
+   * Once, for a valid token issued for exactly these arguments: the
+   * fingerprint of the preview it confirms. Otherwise undefined.
+   */
+  consume(token: string | undefined, hash: string): string | undefined {
+    if (!token) return undefined;
     const entry = this.#pending.get(token);
-    if (!entry) return false;
+    if (!entry) return undefined;
     this.#pending.delete(token);
-    return entry.hash === hash && entry.expires > this.#now();
+    return entry.hash === hash && entry.expires > this.#now() ? entry.fingerprint : undefined;
   }
 
   #sweep() {

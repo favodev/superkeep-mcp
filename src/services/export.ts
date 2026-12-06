@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { scrubSecrets } from '../auth/secrets.ts';
 import type { NoteView } from '../protocol/model.ts';
 import type { RawNode } from '../protocol/raw.ts';
 import { UserError } from './errors.ts';
@@ -68,6 +69,28 @@ const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 export function expandHome(folder: string, home = homedir()): string {
   if (folder === '~') return home;
   return /^~[\\/]/.test(folder) ? join(home, folder.slice(2)) : folder;
+}
+
+/**
+ * A path on another machine (\\server\share, //server/share) or a Windows
+ * device path (\\.\…, \\?\UNC\…). A path the model chose must not make this
+ * computer talk to a server or open a device, so the tools refuse these; the
+ * terminal does not. \\?\C:\… is only the long way to write a path on a disk
+ * of this computer, so it passes.
+ */
+export function isNetworkPath(path: string): boolean {
+  const p = path.trim();
+  return /^[\\/]{2}/.test(p) && !/^[\\/]{2}\?[\\/][a-z]:[\\/]/i.test(p);
+}
+
+/** True when the folder already holds an export of this account (so running there again only updates it). */
+export async function holdsExport(folder: string, account: string): Promise<boolean> {
+  try {
+    const manifest = JSON.parse(await readFile(join(folder, MANIFEST), 'utf8')) as Partial<Manifest>;
+    return manifest.superkeep === 1 && manifest.account?.toLowerCase() === account.toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 /** A file name every OS accepts, from a note title. */
@@ -137,7 +160,8 @@ async function openManifest(folder: string, account: string, format: ExportForma
   } catch {
     // a new folder
   }
-  if (entries.some((e) => !e.startsWith('.'))) throw new UserError('invalid', `${folder} already has other files in it. Export to an empty or new folder, so nothing of yours is overwritten.`);
+  if (entries.some((e) => !e.startsWith('.')))
+    throw new UserError('invalid', `${folder} already has other files in it. Export to a new folder inside it, such as ${join(folder, 'Keep')}, so nothing of yours is overwritten.`);
   return { superkeep: 1, account, format, updatedAt: '', notes: {} };
 }
 
@@ -230,7 +254,7 @@ export async function exportNotes(source: ExportSource, opts: ExportOptions): Pr
           result.attachments.downloaded++;
         } catch (err) {
           result.attachments.failed++;
-          result.failures.push(`${v.title || v.id}: an attachment could not be downloaded (${err instanceof Error ? err.message : String(err)})`);
+          result.failures.push(`${v.title || v.id}: an attachment could not be downloaded (${scrubSecrets(err instanceof Error ? err.message : String(err))})`);
         }
       }
     }

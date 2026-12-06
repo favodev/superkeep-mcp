@@ -145,12 +145,13 @@ async function windowCookie(browser: BrowserInfo, email: string, capture: Captur
   // Ctrl+C must not leave the window, or the signed-in temporary profile, behind.
   const stop = new AbortController();
   const onInterrupt = () => stop.abort();
-  process.once('SIGINT', onInterrupt);
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  for (const s of signals) process.once(s, onInterrupt);
   let result: CaptureResult;
   try {
     result = await signInWindow(browser, stop.signal, capture);
   } finally {
-    process.off('SIGINT', onInterrupt);
+    for (const s of signals) process.off(s, onInterrupt);
   }
   if (process.env.SUPERKEEP_DEBUG) log(`Steps: ${result.steps.join('; ')}`);
   if (result.value) return result.value;

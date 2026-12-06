@@ -18,7 +18,7 @@ SuperKeep connects Claude, Codex, Cursor, VS Code and any other app that runs lo
 - "Make that note red… actually, undo that."
 - "Attach receipt.jpg from my Downloads folder to my 'Expenses' note."
 - "What did my packing list say last week, before I changed it?"
-- "Export all my notes to my Obsidian vault."
+- "Export all my notes to a Keep folder inside my Obsidian vault."
 
 Every tool and option is in the [tool reference](docs/tools.md).
 
@@ -81,17 +81,18 @@ Ask the AI to export your notes, or run it yourself:
 
 ```bash
 npx superkeep-mcp export                      # Markdown, in "SuperKeep export" in your home folder
-npx superkeep-mcp export ~/Vault --format obsidian
+npx superkeep-mcp export ~/Vault/Keep --format obsidian
 npx superkeep-mcp backup                      # everything, trash included, as JSON with attachments
 ```
 
-Run the same command again to update the folder: only what changed is written. Notes that left Keep move to `_removed/`, and a backup keeps the old copy of every file that changed in `_history/`. Nothing is ever deleted.
+Notes go into a folder of their own: a new one, or one that already holds your export, never a folder with other files in it. Run the same command again to update it: only what changed is written. Notes that left Keep move to `_removed/`, and a backup keeps the old copy of every file that changed in `_history/`. Nothing is ever deleted.
 
 ## Privacy and safety
 
 - **Your data stays yours.** The token is kept in your system keychain and your notes in an encrypted local copy. No telemetry, no server of ours. See [PRIVACY.md](PRIVACY.md).
 - **Know what the token is.** Like Google's Android apps, it is not limited to Keep, and Google offers no way to narrow it. For the strongest isolation, use a second Google account and share with it only the notes the AI should see.
-- **Mistakes can be undone.** Every change is kept for 30 days, and large changes ask you first.
+- **Mistakes can be undone.** Every change is kept for 30 days and can be reverted from the chat. The one exception, deleting notes forever, is off until you turn it on.
+- **Risky changes ask you first:** changing many notes at once, and writing into a note that other people can read, because they would see it. Tell SuperKeep who you trust, such as whoever shares your shopping list, and it stops asking about them. Apps that can show a confirmation window ask you there. In the others the AI passes the question on; with strict confirmation on, SuperKeep refuses those changes instead.
 - **You decide what the AI can touch:** read-only mode, labels it can read but never change, labels it never sees. Sharing notes with other people stays off until you turn it on, and even then it asks you every time. In Claude Desktop these are in the extension's settings; elsewhere, `npx superkeep-mcp --help` lists them.
 
 ## Good to know

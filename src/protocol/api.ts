@@ -22,7 +22,8 @@ export interface RevisionTile {
 export interface RevisionPage {
   revisionTiles?: RevisionTile[];
   contributors?: { id?: string; name?: string; [key: string]: unknown }[];
-  nextPageToken?: string;
+  /** Only when older versions remain: the fromRevision of the next page. */
+  nextRevision?: number | string;
   [key: string]: unknown;
 }
 
@@ -186,10 +187,19 @@ export class KeepApi {
     }
   }
 
-  /** A page of a note's version history, newest first. Needs the note's serverId. */
-  async revisions(noteServerId: string, opts: { pageSize?: number; pageToken?: string } = {}): Promise<RevisionPage> {
+  /**
+   * A page of a note's version history, newest first. Needs the note's serverId.
+   * Checked against the real Keep (2026-12-05): a page ends after pageSize
+   * tiles, or earlier when the note has a long history (seen after about
+   * 1,000 revisions), and then carries nextRevision; fromRevision continues
+   * below that revision. Without older versions there is no nextRevision.
+   * Grouping starts again on each page, so the first version of a later page
+   * can be a state from inside the last group of the page before. Many
+   * requests in a row are answered with HTTP 429.
+   */
+  async revisions(noteServerId: string, opts: { pageSize?: number; fromRevision?: string } = {}): Promise<RevisionPage> {
     let url = `${REVISIONS_URL}${encodeURIComponent(noteServerId)}?pageSize=${opts.pageSize ?? 20}`;
-    if (opts.pageToken) url += `&pageToken=${encodeURIComponent(opts.pageToken)}`;
+    if (opts.fromRevision) url += `&fromRevision=${encodeURIComponent(opts.fromRevision)}`;
     const res = await this.#authorized(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     await ensureOk(res, 'Version history');
     return (await res.json()) as RevisionPage;

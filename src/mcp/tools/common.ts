@@ -3,7 +3,8 @@
 import type { CallToolResult, InputRequiredResult, McpServer, ServerContext, ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { COLORS } from '../../protocol/model.ts';
-import type { ConfirmationTokens } from '../../safety/confirm.ts';
+import { scrubSecrets } from '../../auth/secrets.ts';
+import type { Confirmed, ConfirmationTokens } from '../../safety/confirm.ts';
 import type { Policy, Toolset } from '../../safety/policy.ts';
 import type { KeepService, MutationResult } from '../../services/keep.ts';
 import { cancelledResult, confirmable, type Era } from '../confirm.ts';
@@ -110,18 +111,33 @@ export function mutationResult(svc: KeepService, r: MutationResult): CallToolRes
   return ok(structured);
 }
 
-/** Runs a change through the confirmation flow and shapes the result. */
-export async function runChange(
+/**
+ * Runs something that may need the user's yes through the confirmation flow.
+ * `done` shapes the result once it went ahead.
+ */
+export async function runConfirmed<T>(
   host: ToolHost,
   ctx: ServerContext,
   tool: string,
   args: Record<string, unknown>,
-  run: (confirmed: boolean) => Promise<MutationResult>,
+  run: (confirmed: Confirmed) => Promise<T>,
+  done: (result: T) => CallToolResult,
 ): Promise<CallToolResult | InputRequiredResult> {
-  const outcome = await confirmable({ era: host.era, server: host.server, tokens: host.tokens, account: host.svc.email }, ctx, tool, args, run);
-  if ('done' in outcome) return mutationResult(host.svc, outcome.done);
+  const outcome = await confirmable({ era: host.era, server: host.server, tokens: host.tokens, account: host.svc.email, strict: host.policy.opts.strictConfirm }, ctx, tool, args, run);
+  if ('done' in outcome) return done(outcome.done);
   if ('cancelled' in outcome) return cancelledResult(outcome.cancelled);
   return outcome.pending;
+}
+
+/** Runs a change to notes through the confirmation flow and shapes the result. */
+export function runChange(
+  host: ToolHost,
+  ctx: ServerContext,
+  tool: string,
+  args: Record<string, unknown>,
+  run: (confirmed: Confirmed) => Promise<MutationResult>,
+): Promise<CallToolResult | InputRequiredResult> {
+  return runConfirmed(host, ctx, tool, args, run, (r) => mutationResult(host.svc, r));
 }
 
 /** A note about stale data, when the last sync failed and the cache answered. */
@@ -129,5 +145,5 @@ export function syncWarning(svc: KeepService): { sync_warning?: string } {
   if (!svc.lastError) return {};
   const at = svc.lastSyncAt ? new Date(svc.lastSyncAt).toISOString() : 'unknown';
   if (svc.needsSignIn) return { sync_warning: `Google no longer accepts the saved sign-in, so this is the copy from ${at} and changes will fail. ${SIGN_IN_AGAIN}` };
-  return { sync_warning: `Could not reach Google Keep (${svc.lastError.slice(0, 160)}). Showing the copy from ${at}.` };
+  return { sync_warning: `Could not reach Google Keep (${scrubSecrets(svc.lastError).slice(0, 160)}). Showing the copy from ${at}.` };
 }

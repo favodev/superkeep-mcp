@@ -40,10 +40,6 @@ export class Journal {
     this.#now = opts.now ?? Date.now;
   }
 
-  static newId(): string {
-    return randomBytes(4).toString('hex');
-  }
-
   #encode(entry: JournalEntry): string {
     return encrypt(this.#key, Buffer.from(JSON.stringify(entry)), this.#aad).toString('base64');
   }
@@ -55,24 +51,40 @@ export class Journal {
 
   /** All readable entries within retention, oldest first. Unreadable lines are skipped. */
   async entries(): Promise<JournalEntry[]> {
+    return (await this.#read()).kept;
+  }
+
+  async #read(): Promise<{ kept: JournalEntry[]; expired: number }> {
     let text: string;
     try {
       text = await readFile(this.file, 'utf8');
     } catch {
-      return [];
+      return { kept: [], expired: 0 };
     }
     const cutoff = this.#now() - this.#retentionMs;
-    const out: JournalEntry[] = [];
+    const kept: JournalEntry[] = [];
+    let expired = 0;
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       try {
         const entry = JSON.parse(decrypt(this.#key, Buffer.from(line, 'base64'), this.#aad).toString('utf8')) as JournalEntry;
-        if (Date.parse(entry.at) >= cutoff) out.push(entry);
+        if (Date.parse(entry.at) >= cutoff) kept.push(entry);
+        else expired++;
       } catch {
         // wrong key or a torn line: skip
       }
     }
-    return out;
+    return { kept, expired };
+  }
+
+  /**
+   * Takes the entries past retention out of the file (reading only skips
+   * them). Returns the entries that stay. Runs once at start.
+   */
+  async prune(): Promise<JournalEntry[]> {
+    const { kept, expired } = await this.#read();
+    if (expired) await this.rewrite(kept).catch(() => {}); // a file that cannot be rewritten now is pruned next time
+    return kept;
   }
 
   async get(id: string): Promise<JournalEntry | undefined> {

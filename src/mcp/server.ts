@@ -82,7 +82,8 @@ export async function buildServer(app: AppContext, shared: Shared, era: Era): Pr
     },
     {
       instructions: serverInstructions(app.policy),
-      capabilities: { tools: { listChanged: true }, resources: { listChanged: true }, prompts: { listChanged: true } },
+      // The lists never change while connected (see serviceWhenSignedIn), and that is what is declared.
+      capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false } },
     },
   );
   // Resources and prompts always exist: capabilities cannot be added after

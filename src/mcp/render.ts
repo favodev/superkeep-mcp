@@ -51,17 +51,32 @@ export function concise(v: NoteView, svc: KeepService) {
 export const NOTE_PARTS = ['text', 'items', 'attachments', 'ocr', 'links', 'collaborators'] as const;
 export type NotePart = (typeof NOTE_PARTS)[number];
 
-export function detailed(v: NoteView, svc: KeepService, opts: { textCap?: number; include?: ReadonlySet<NotePart> | undefined } = {}) {
+/**
+ * The part of a text that fits, starting at `from`, never cutting a character
+ * in two (emoji take two units). `next` is where the rest starts, when there is more.
+ */
+export function textWindow(text: string, from: number, cap: number): { text: string; from: number; next: number | undefined } {
+  const paired = (at: number) => at > 0 && at < text.length && (text.charCodeAt(at - 1) & 0xfc00) === 0xd800 && (text.charCodeAt(at) & 0xfc00) === 0xdc00;
+  let start = Math.min(Math.max(0, Math.trunc(from)), text.length);
+  if (paired(start)) start--;
+  let end = Math.min(text.length, start + Math.max(1, cap));
+  if (paired(end)) end--;
+  return { text: text.slice(start, end), from: start, next: end < text.length ? end : undefined };
+}
+
+export function detailed(v: NoteView, svc: KeepService, opts: { textCap?: number; textFrom?: number | undefined; include?: ReadonlySet<NotePart> | undefined } = {}) {
   const cap = opts.textCap ?? NOTE_TEXT_CAP;
-  const text = v.text.length > cap ? v.text.slice(0, cap) : v.text;
+  const shown = textWindow(v.text, opts.textFrom ?? 0, cap);
   const want = (part: NotePart) => !opts.include || opts.include.has(part);
   const withAttachments = want('attachments') || want('ocr');
   return {
     id: v.id,
     title: v.title,
     kind: v.kind,
-    ...(v.kind === 'note' && want('text') ? { text } : {}),
-    ...(v.kind === 'note' && want('text') && v.text.length > cap ? { textTruncated: true, textLength: v.text.length } : {}),
+    ...(v.kind === 'note' && want('text') ? { text: shown.text } : {}),
+    // A long text comes in parts: textNext is the text_from of the next keep_get.
+    ...(v.kind === 'note' && want('text') && shown.from > 0 ? { textFrom: shown.from } : {}),
+    ...(v.kind === 'note' && want('text') && shown.next !== undefined ? { textTruncated: true, textLength: v.text.length, textNext: shown.next } : {}),
     ...(v.kind === 'list' && want('items') ? { items: v.items.map((i) => ({ id: i.id, text: i.text, checked: i.checked, ...(i.indent ? { indent: 1 } : {}) })) } : {}),
     labels: v.labels,
     color: v.color.toLowerCase(),

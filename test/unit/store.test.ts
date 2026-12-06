@@ -61,6 +61,25 @@ describe('Journal', () => {
     const text = await readFile(journal.file, 'utf8');
     expect(text.includes('keep_update')).toBe(false);
   });
+
+  it('takes entries past retention out of the file, not only out of what it returns', async () => {
+    const now = Date.parse('2026-12-04T12:00:00Z');
+    const journal = new Journal(dir, 'a@example.com', newKey(), { retentionDays: 30, now: () => now });
+    const base = { tool: 'keep_update', summary: 's', noteIds: ['n'], before: [], created: [] };
+    await journal.append({ ...base, id: 'old-1', at: '2026-09-01T00:00:00Z' });
+    await journal.append({ ...base, id: 'old-2', at: '2026-10-01T00:00:00Z' });
+    await journal.append({ ...base, id: 'new', at: '2026-12-04T11:00:00Z' });
+    const lines = async () => (await readFile(journal.file, 'utf8')).split('\n').filter(Boolean).length;
+    // Reading skips them and leaves the file alone.
+    expect((await journal.entries()).map((e) => e.id)).toEqual(['new']);
+    expect(await lines()).toBe(3);
+    expect((await journal.prune()).map((e) => e.id)).toEqual(['new']);
+    expect(await lines()).toBe(1);
+    // Nothing expired: the file is not rewritten.
+    const before = await readFile(journal.file, 'utf8');
+    await journal.prune();
+    expect(await readFile(journal.file, 'utf8')).toBe(before);
+  });
 });
 
 describe('SearchIndex', () => {

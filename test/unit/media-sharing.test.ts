@@ -112,7 +112,6 @@ describe("Keep's version history", () => {
           { revision: '7', timestamp: '2026-12-01T09:00:00Z', contributorIds: ['0', '1'] },
         ],
         contributors: [{ id: '0', name: 'Demo Owner' }, { id: '1', name: 'Demo Friend' }],
-        nextPageToken: 'more',
       },
       html: { '7': '<html><body><p><span>harina</span></p><p><span style="font-weight:700">azúcar</span></p></body></html>' },
     });
@@ -121,7 +120,9 @@ describe("Keep's version history", () => {
       { revision: '12', at: '2026-12-05T10:00:00Z', by: ['Demo Owner'] },
       { revision: '7', at: '2026-12-01T09:00:00Z', by: ['Demo Owner', 'Demo Friend'] },
     ]);
-    expect(list.more).toBe(true);
+    expect(list.next).toBeUndefined();
+    expect((await svc.versions(note.id, 1)).next).toBe('12');
+    expect(await code(svc.versions(note.id, 1, 'page-2'))).toBe('invalid');
 
     const v = await svc.version(note.id, '7');
     expect(v.content).toEqual({ kind: 'note', text: 'harina\nazúcar', items: [] });
