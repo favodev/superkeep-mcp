@@ -1,6 +1,6 @@
 {
   "name": "superkeep-mcp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "SuperKeep MCP: give any AI superpowers over your Google Keep. Not affiliated with Google.",
   "mcpName": "io.github.favodev/superkeep-mcp",
   "license": "MIT",

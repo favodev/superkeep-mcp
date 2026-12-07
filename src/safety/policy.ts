@@ -66,11 +66,18 @@ export class Policy {
     return this.opts.foreignNotes === 'hide' && !view.ownedByMe;
   }
 
-  /** Content written by someone else: shown, but flagged as untrusted data. */
+  /**
+   * Content someone else may have written: shown, but flagged as untrusted
+   * data. That is any note owned by someone else or last changed by someone
+   * else, and any note someone outside the trusted list can edit: Keep keeps
+   * no author per item or line, and its last editor turns back into the owner
+   * as soon as the owner edits anything, while the other person's text stays.
+   */
   isUntrusted(view: NoteView, accountEmail: string): boolean {
     if (!view.ownedByMe) return true;
     const by = view.lastModifiedBy?.toLowerCase();
-    return !!by && by !== accountEmail.toLowerCase();
+    if (by && by !== accountEmail.toLowerCase()) return true;
+    return this.audience(view, accountEmail).length > 0;
   }
 
   /**

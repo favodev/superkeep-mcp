@@ -27,7 +27,7 @@ Exports and backups are ordinary, unencrypted files in the folder you choose, so
 
 The data folder is `%LOCALAPPDATA%\superkeep` on Windows, `~/Library/Application Support/superkeep` on macOS and `~/.local/state/superkeep` on Linux (or `SUPERKEEP_HOME` if set).
 
-SuperKeep never asks for, sees or stores your Google password. You sign in on Google's own page, in a temporary browser window whose files SuperKeep deletes when it closes. If SuperKeep is stopped before it can, they are deleted the next time it starts.
+SuperKeep never asks for, sees or stores your Google password. You sign in on Google's own page, in a temporary browser window. While it is open (10 minutes at most), its files in your temporary folder include the Google session of that window; SuperKeep deletes them when it closes. If SuperKeep is stopped before it can, they are deleted the next time it starts.
 
 ## Deleting everything
 

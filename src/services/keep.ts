@@ -134,9 +134,13 @@ interface Plan {
   verify?: (() => string[]) | undefined;
   details?: Record<string, unknown> | undefined;
   shared?: JournalEntry['shared'];
+  /** An undo: the journal entry it reverts. */
+  undoOf?: string | undefined;
 }
 
 const MAX_LABELS = 50;
+/** Notes sent to the trash and items removed are counted over this window, not only per call. */
+const RECENT_MS = 10 * 60_000;
 const MAX_LABEL_LENGTH = 50;
 const IDEMPOTENCY_TTL_MS = 3600_000;
 const textHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
@@ -153,6 +157,8 @@ export class KeepService {
   readonly #createdByServer = new Set<string>();
   readonly #seen = new Map<string, string>();
   readonly #idempotency = new Map<string, { noteId: string; at: number }>();
+  /** When each note was sent to the trash and each item removed, for the last RECENT_MS. */
+  readonly #recent = new Map<'trash' | 'items', number[]>();
   #saveTimer: NodeJS.Timeout | undefined;
   #lastError: string | undefined;
   #needsSignIn = false;
@@ -175,6 +181,30 @@ export class KeepService {
     this.views.rebuild(this.engine.state);
     // Entries past their days leave the file here, once per start.
     for (const e of (await this.#journal?.prune()) ?? []) for (const id of e.created) this.#createdByServer.add(id);
+  }
+
+  /**
+   * With a scope label, notes SuperKeep created may be changed too. Another
+   * SuperKeep process on the same data folder (another app, another session)
+   * may have created some since this one started: its journal says which.
+   */
+  async #learnCreated(): Promise<void> {
+    if (!this.policy.opts.scopeLabel || !this.#journal) return;
+    for (const e of await this.#journal.entries()) for (const id of e.created) this.#createdByServer.add(id);
+  }
+
+  /** How many notes went to the trash, or items were removed, in the last RECENT_MS. */
+  #recentCount(kind: 'trash' | 'items'): number {
+    const now = this.#now();
+    const kept = (this.#recent.get(kind) ?? []).filter((at) => now - at < RECENT_MS);
+    this.#recent.set(kind, kept);
+    return kept.length;
+  }
+
+  /** After a change: counted, or the count starts over when the user just said yes to it. */
+  #count(kind: 'trash' | 'items', n: number, confirmed: boolean): void {
+    if (confirmed) this.#recent.set(kind, []);
+    else if (n > 0) this.#recent.set(kind, [...(this.#recent.get(kind) ?? []), ...Array<number>(n).fill(this.#now())]);
   }
 
   // ------------------------------------------------------------------ reads
@@ -424,6 +454,7 @@ export class KeepService {
   /** The write pipeline. See the comment at the top of this file. */
   async #mutate(tool: string, build: () => Plan): Promise<MutationResult> {
     if (this.policy.opts.readOnly) throw new UserError('read_only', 'SuperKeep is running in read-only mode.');
+    await this.#learnCreated();
     return this.engine.exclusive(async () => {
       const fresh = await this.engine.syncUnlocked();
       this.views.update(this.engine.state, fresh);
@@ -433,6 +464,7 @@ export class KeepService {
       }
       const before = plan.nodes.map((n) => this.engine.get(n.id)).filter((n): n is RawNode => !!n).map((n) => structuredClone(n));
       const labelsBefore = plan.labels ? [...this.engine.state.labels.values()].map((l) => structuredClone(l)) : undefined;
+      const labelsAfter = plan.labels?.map((l) => structuredClone(l));
 
       let refused: WriteOutcome['failed'] = [];
       try {
@@ -465,7 +497,9 @@ export class KeepService {
         before,
         created: plan.created,
         labelsBefore,
+        ...(labelsAfter ? { labelsAfter } : {}),
         ...(plan.shared ? { shared: plan.shared } : {}),
+        ...(plan.undoOf ? { undoOf: plan.undoOf } : {}),
       };
       for (const id of plan.created) this.#createdByServer.add(id);
       await this.#journal?.append(entry);
@@ -581,11 +615,19 @@ export class KeepService {
     return this.#mutate('keep_update', () => {
       const views = refs.map((r) => this.#writable(r));
       const others = input.title !== undefined || input.text !== undefined ? this.#seenByOthers(views, 'what is written') : {};
-      this.#confirm(opts.confirmed, [views.length > this.policy.opts.confirm.notes && `This changes ${views.length} notes.`, others.reason], {
+      const limit = this.policy.opts.confirm.notes;
+      const many = views.length > limit && `This changes ${views.length} notes.`;
+      // Notes sent to the trash a few at a time add up: past the limit within
+      // a few minutes, the next ones ask too.
+      const trashing = input.trashed === true ? views.filter((v) => !v.trashed).length : 0;
+      const recent = trashing && !many ? this.#recentCount('trash') : 0;
+      const manyTrashed = !many && trashing > 0 && recent + trashing > limit && `This moves ${trashing} more note${trashing === 1 ? '' : 's'} to the trash, after ${recent} in the last 10 minutes.`;
+      this.#confirm(opts.confirmed, [many, manyTrashed, others.reason], {
         notes: views.map(candidate),
         changes: describeUpdate(input),
         ...(others.sharedWith ? { sharedWith: others.sharedWith } : {}),
       });
+      if (trashing) this.#count('trash', trashing, !!(many || manyTrashed));
       const nodes: RawNode[] = [];
       const created: string[] = [];
       const newLabels: RawLabel[] = [];
@@ -912,7 +954,13 @@ export class KeepService {
       if (which.checked) for (const i of view.items) if (i.checked) ids.add(i.id);
       if (!ids.size) throw new UserError('not_found', 'No items to remove.');
       const removed = view.items.filter((i) => ids.has(i.id)).map((i) => i.text);
-      this.#confirm(opts.confirmed, [ids.size > this.policy.opts.confirm.itemsRemoved && `This removes ${ids.size} items.`], { note: candidate(view), items: removed });
+      const limit = this.policy.opts.confirm.itemsRemoved;
+      const many = ids.size > limit && `This removes ${ids.size} items.`;
+      // Items removed a few at a time add up, like notes sent to the trash.
+      const recent = many ? 0 : this.#recentCount('items');
+      const manyRemoved = !many && recent + ids.size > limit && `This removes ${ids.size} more item${ids.size === 1 ? '' : 's'}, after ${recent} in the last 10 minutes.`;
+      this.#confirm(opts.confirmed, [many, manyRemoved], { note: candidate(view), items: removed });
+      this.#count('items', ids.size, !!(many || manyRemoved));
       const nodes: RawNode[] = [];
       for (const item of displayed) {
         if (ids.has(item.id)) nodes.push(patch(item, { timestamps: { ...item.timestamps, deleted: keepTime() } }));
@@ -1044,6 +1092,7 @@ export class KeepService {
     const media = this.#media;
     if (!media?.uploadMedia) throw new UserError('unsupported', 'Attaching images is not available in this mode.');
     if (this.policy.opts.readOnly) throw new UserError('read_only', 'SuperKeep is running in read-only mode.');
+    await this.#learnCreated();
     return this.engine.exclusive(async () => {
       this.views.update(this.engine.state, await this.engine.syncUnlocked());
       const view = this.#writable(ref);
@@ -1219,8 +1268,25 @@ export class KeepService {
       }));
   }
 
-  /** Undo one journal entry (default: the latest that is not undone and is not itself an undo). */
-  async undo(id?: string): Promise<MutationResult> {
+  /** The entries the next `count` undos revert, newest first. Fixed ids, so each one is undone once. */
+  async undoTargets(count: number): Promise<string[]> {
+    if (!this.#journal) throw new UserError('unsupported', 'Undo needs the journal, which is off.');
+    return [...(await this.#journal.entries())]
+      .reverse()
+      .filter((e) => !e.undone && !e.undoOf && e.tool !== 'keep_undo')
+      .slice(0, count)
+      .map((e) => e.id);
+  }
+
+  /**
+   * Undo one journal entry (default: the latest that is not undone and is not
+   * itself an undo). An undo is a change like any other and follows the same
+   * rules: nothing goes back onto a note the model may not change now, content
+   * put back into a note other people can read now asks first, nobody is
+   * invited again without asking (nor at all while sharing is off), and only
+   * what the entry itself did to labels is reverted.
+   */
+  async undo(id?: string, opts: { confirmed?: Confirmed } = {}): Promise<MutationResult> {
     if (!this.#journal) throw new UserError('unsupported', 'Undo needs the journal, which is off.');
     const entries = await this.#journal.entries();
     // By default the latest change that is not itself an undo: undoing twice
@@ -1230,7 +1296,7 @@ export class KeepService {
     if (!entry) throw new UserError('not_found', id ? `No journal entry ${id} (entries are kept ${this.policy.opts.journalDays} days).` : 'There is nothing to undo.');
     if (entry.undone) throw new UserError('invalid', `Entry ${entry.id} was already undone.`);
     if (entry.tool === 'keep_delete_permanently' || entry.tool === 'keep_empty_trash') throw new UserError('unsupported', 'Notes deleted forever cannot be restored.');
-    const result = await this.#mutate('keep_undo', () => {
+    return this.#mutate('keep_undo', () => {
       // The rules of any other change: nothing goes back onto a note the model may not change now.
       const touched = new Set(entry.noteIds);
       for (const n of entry.before) touched.add(n.parentId && n.parentId !== 'root' ? n.parentId : n.id);
@@ -1247,6 +1313,10 @@ export class KeepService {
       // Removed items come back with new ids; nesting follows them through this map.
       const remap = new Map<string, string>();
       const recreated: { item: RawNode; superId: string | null | undefined }[] = [];
+      // Notes that get a title, text or items back: whoever reads them now sees that.
+      const content = new Set<string>();
+      const invited: { email: string; noteId: string }[] = [];
+      const noteOf = (n: RawNode) => (n.parentId && n.parentId !== 'root' ? n.parentId : n.id);
       for (const before of entry.before) {
         const current = this.engine.get(before.id);
         if (current && entry.tool === 'keep_share') {
@@ -1260,10 +1330,13 @@ export class KeepService {
           const added = entry.shared?.added ?? [...now].filter((e) => !was.has(e));
           const removed = entry.shared?.removed ?? [...was].filter((e) => !now.has(e));
           const requests = [...added.filter((e) => now.has(e)).map((email) => ({ email, type: 'RM' as const })), ...removed.filter((e) => !now.has(e)).map((email) => ({ email, type: 'WR' as const }))];
+          for (const r of requests) if (r.type === 'WR') invited.push({ email: r.email, noteId: current.id });
           if (requests.length) nodes.push(patch(current, { shareRequests: requests }));
           continue;
         }
         if (current) {
+          const differs = (k: 'title' | 'text') => k in before && (before[k] ?? '') !== (current[k] ?? '');
+          if (differs('title') || differs('text')) content.add(noteOf(current));
           nodes.push(patch(current, restorableFields(before)));
           continue;
         }
@@ -1274,8 +1347,18 @@ export class KeepService {
           recreated.push({ item, superId: before.superListItemId });
           nodes.push(item);
           created.push(item.id);
+          content.add(parent.id);
         } else warnings.push(`Could not restore "${before.title ?? before.text ?? before.id}": it no longer exists.`);
       }
+      // Inviting someone again sends them the note as it is now, and an email.
+      const invites = [...new Set(invited.map((i) => i.email))];
+      const sharedNote = invited.length ? this.views.get(invited[0]!.noteId) : undefined;
+      const sharedTitle = sharedNote?.title || '(untitled)';
+      if (invites.length && !this.policy.enabled('sharing'))
+        throw new UserError(
+          'unsupported',
+          `Undoing this would invite ${invites.join(', ')} to "${sharedTitle}" again, and sharing notes is turned off in SuperKeep. The user can share the note again in Google Keep, or turn sharing on ("Allow sharing notes" in Claude Desktop, --enable sharing elsewhere).`,
+        );
       for (const { item, superId } of recreated) {
         if (!superId) continue;
         const kept = this.engine.get(superId) && !entry.created.includes(superId) ? superId : undefined;
@@ -1287,28 +1370,117 @@ export class KeepService {
         if (current.parentId === 'root') nodes.push(patch(current, { timestamps: { ...current.timestamps, trashed: keepTime() } }));
         else if (!entry.created.includes(current.parentId ?? '')) nodes.push(patch(current, { timestamps: { ...current.timestamps, deleted: keepTime() } }));
       }
-      let labels: RawLabel[] | undefined;
-      if (entry.labelsBefore) {
-        const before = new Map(entry.labelsBefore.map((l) => [l.mainId, l]));
-        labels = [];
-        for (const l of this.engine.state.labels.values()) {
-          const old = before.get(l.mainId);
-          labels.push(old ? { ...l, name: old.name, timestamps: { ...l.timestamps, updated: keepTime() } } : { ...l, timestamps: { ...l.timestamps, deleted: keepTime() } });
-          before.delete(l.mainId);
-        }
-        for (const old of before.values()) labels.push({ ...old, timestamps: { ...old.timestamps, deleted: undefined, updated: keepTime() } });
-      }
+      const labels = this.#undoLabels(entry, touched, warnings);
+
+      const shown = [...touched].map((noteId) => this.views.get(noteId)).filter((v): v is NoteView => !!v);
+      const others = this.#seenByOthers(
+        shown.filter((v) => content.has(v.id)),
+        'the earlier content put back',
+      );
+      this.#confirm(
+        opts.confirmed,
+        [
+          touched.size > this.policy.opts.confirm.notes && `This undoes a change to ${touched.size} notes.`,
+          others.reason,
+          invites.length > 0 && `This invites ${invites.join(', ')} to "${sharedTitle}" again. They get the note in their Keep, can edit it, and Google emails them about it.`,
+          labels?.reason,
+        ],
+        {
+          undo: entry.summary,
+          entry: entry.id,
+          notes: shown.map(candidate),
+          ...(others.sharedWith ? { sharedWith: others.sharedWith } : {}),
+          ...(invites.length ? { invite: invites } : {}),
+          ...(labels?.changes.length ? { labels: labels.changes } : {}),
+        },
+      );
+      if (!nodes.length && !labels?.labels && warnings.length) throw new UserError('conflict', `Nothing was undone. ${warnings.join(' ')}`);
       return {
         summary: `Undid: ${entry.summary}`,
         nodes,
-        labels,
+        labels: labels?.labels,
         created,
         notes: entry.noteIds.filter((n) => this.engine.get(n)),
         verify: () => warnings,
+        undoOf: entry.id,
       };
     });
-    if (result.journalId) await this.#journal.markUndone(entry.id, result.journalId);
-    return result;
+  }
+
+  /**
+   * The labels an undo sends back, reverting only what the entry itself did:
+   * labels it created are deleted, labels it renamed get their old name back,
+   * labels it deleted come back. Labels made or changed since are left alone,
+   * and a label SuperKeep's privacy settings use is never touched.
+   */
+  #undoLabels(entry: JournalEntry, touched: Set<string>, warnings: string[]): { labels: RawLabel[] | undefined; changes: string[]; reason: string | undefined } | undefined {
+    if (!entry.labelsBefore) return undefined;
+    if (!entry.labelsAfter) {
+      // Recorded before SuperKeep kept what a change wrote to labels: telling
+      // its labels from ones made since would be a guess.
+      if (entry.tool === 'keep_manage_labels' || entry.tool === 'keep_delete_label')
+        throw new UserError(
+          'unsupported',
+          'This label change was recorded by an older version of SuperKeep, which did not keep enough to undo it safely. Change the labels with keep_manage_labels or keep_delete_label instead.',
+        );
+      warnings.push('Labels this change created were left as they are: it was recorded by an older version of SuperKeep. Delete them with keep_delete_label if they are not wanted.');
+      return undefined;
+    }
+    const live = (ls: RawLabel[]) => new Map(ls.filter((l) => !isSet(l.timestamps?.deleted)).map((l) => [l.mainId, l]));
+    const before = live(entry.labelsBefore);
+    const after = live(entry.labelsAfter);
+    const now = this.engine.state.labels;
+    const send = new Map<string, RawLabel>();
+    const changes: string[] = [];
+    let losing = 0;
+    const privacy = (...names: string[]) => {
+      const hit = names.find((n) => this.policy.isPolicyLabel(n));
+      if (hit) throw new UserError('protected', `Cannot undo: it would change the label "${hit.trim()}", which SuperKeep's privacy settings use. Change it in Google Keep if needed.`);
+    };
+    const taken = (name: string, id: string) => [...now.values()].some((l) => l.mainId !== id && fold(l.name) === fold(name));
+
+    for (const [id] of after) {
+      if (before.has(id)) continue;
+      const current = now.get(id);
+      if (!current) continue; // deleted since
+      privacy(current.name);
+      // Notes outside this change that got the label since would lose it.
+      losing += this.#labelBlock(current, 'deleted').filter((v) => !touched.has(v.id)).length;
+      send.set(id, { ...current, timestamps: { ...current.timestamps, deleted: keepTime(), updated: keepTime() } });
+      changes.push(`delete "${current.name}"`);
+    }
+    for (const [id, old] of before) {
+      const set = after.get(id);
+      const current = now.get(id);
+      if (set) {
+        if (set.name === old.name || !current) continue;
+        if (current.name !== set.name) {
+          warnings.push(`The label "${current.name}" was renamed again since, so it keeps that name.`);
+          continue;
+        }
+        privacy(current.name, old.name);
+        if (taken(old.name, id)) {
+          warnings.push(`The label "${current.name}" keeps its name: another label is called "${old.name}" now.`);
+          continue;
+        }
+        this.#labelBlock(current, 'renamed');
+        send.set(id, { ...current, name: old.name, timestamps: { ...current.timestamps, updated: keepTime() } });
+        changes.push(`rename "${current.name}" back to "${old.name}"`);
+      } else {
+        if (current) continue; // back already
+        privacy(old.name);
+        if (taken(old.name, id)) {
+          warnings.push(`The label "${old.name}" was not brought back: another label has that name now.`);
+          continue;
+        }
+        this.#labelBlock(old, 'brought back');
+        send.set(id, { ...old, timestamps: { ...old.timestamps, deleted: undefined, updated: keepTime() } });
+        changes.push(`bring back "${old.name}"`);
+      }
+    }
+    if (!send.size) return { labels: undefined, changes, reason: undefined };
+    const labels = [...[...now.values()].map((l) => send.get(l.mainId) ?? l), ...[...send.values()].filter((l) => !now.has(l.mainId))];
+    return { labels, changes, reason: losing ? `${losing} note${losing === 1 ? '' : 's'} would lose a label this change created.` : undefined };
   }
 
   // ---------------------------------------------------------------- storage

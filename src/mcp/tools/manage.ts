@@ -77,22 +77,41 @@ export function registerManageTools(host: ToolHost): void {
     {
       title: 'Undo changes',
       description:
-        'Revert changes from keep_history: the latest one not yet undone by default, a given id, or the last `count`. Puts back the previous fields on the current note (edits made since in other fields survive), re-creates removed items and labels, and moves notes the change created to the trash. Notes deleted forever cannot come back.',
-      input: z.object({ id: z.string().optional(), count: z.number().int().min(1).max(10).optional().describe('Undo the last N changes (default 1)') }),
+        'Revert changes from keep_history: the latest one not yet undone by default, a given id, or the last `count`. Puts back the previous fields on the current note (edits made since in other fields survive), re-creates removed items, reverts what the change did to labels, and moves notes the change created to the trash. Notes deleted forever cannot come back. Like any other change, it asks first before putting content back into a note other people can read now, or inviting someone again.',
+      input: z.object({
+        id: z.string().optional(),
+        count: z.number().int().min(1).max(10).optional().describe('Undo the last N changes (default 1)'),
+        confirm_token: confirmToken,
+      }),
       output: mutationOut,
       // It puts earlier content back over the current one, and moves notes a change created to the trash.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
-    async (args) => {
+    async (args, ctx) => {
       if (args.id && args.count && args.count > 1) throw new UserError('invalid', 'Give either id or count, not both.');
+      if ((args.count ?? 1) === 1) return runChange(host, ctx, 'keep_undo', args, (confirmed) => svc.undo(args.id, { confirmed }));
+      // Several: the entries are fixed first, so each is undone once. One that
+      // needs the user's yes stops the run; it is undone on its own, by id.
+      const targets = await svc.undoTargets(args.count!);
+      if (!targets.length) throw new UserError('not_found', 'There is nothing to undo.');
       const results: MutationResult[] = [];
-      for (let k = 0; k < (args.count ?? 1); k++) results.push(await svc.undo(k === 0 ? args.id : undefined));
-      if (results.length === 1) return mutationResult(svc, results[0]!);
+      const stopped: string[] = [];
+      for (const [k, target] of targets.entries()) {
+        try {
+          results.push(await svc.undo(target, { confirmed: false }));
+        } catch (err) {
+          if (!(err instanceof UserError) || err.code !== 'confirm_required') throw err;
+          stopped.push(`Stopped before change ${target}: ${err.message} Undo it on its own with keep_undo id "${target}", which asks the user.`);
+          if (k + 1 < targets.length) stopped.push(`Not undone yet: ${targets.slice(k + 1).join(', ')}.`);
+          break;
+        }
+      }
+      if (!results.length) throw new UserError('confirm_required', stopped.join(' '));
       const merged: MutationResult = {
         journalId: results[results.length - 1]!.journalId,
         summary: results.map((r) => r.summary).join('; '),
         notes: [...new Map(results.flatMap((r) => r.notes).map((n) => [n.id, n])).values()],
-        warnings: results.flatMap((r) => r.warnings),
+        warnings: [...results.flatMap((r) => r.warnings), ...stopped],
       };
       return mutationResult(svc, merged);
     },

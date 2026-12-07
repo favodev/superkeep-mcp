@@ -18,7 +18,7 @@ export type Capture = (opts: CaptureOptions) => Promise<CaptureResult>;
 export const CAPTURE_FAILED: Record<NonNullable<CaptureResult['reason']>, string> = {
   closed: 'The window was closed before the sign-in finished.',
   cancelled: 'Cancelled. Nothing was saved.',
-  timeout: 'Nothing happened for 15 minutes.',
+  timeout: 'Nothing happened for 10 minutes.',
   browser_failed: 'The browser did not start.',
 };
 

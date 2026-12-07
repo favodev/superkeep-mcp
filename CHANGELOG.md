@@ -4,6 +4,35 @@ All notable changes to SuperKeep are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-07
+
+### Security
+
+`keep_undo` now follows the rules of every other change. Before, it skipped them:
+
+- Undoing a label change deleted every label created after that change, hidden labels included, so notes a hidden label kept from the AI became visible. Now an undo reverts only what that change did to labels: labels it created, renamed or deleted. It never touches a label SuperKeep's privacy settings use.
+- Undo could put text or items back into a note that had been shared since, without asking. Now it asks, like any other write into a note other people can read.
+- Undoing a removal from a shared note invited the person again without asking, even with sharing turned off. Now it is refused while sharing is off, and it asks while sharing is on.
+- `keep_undo` with `count` stops before a change that needs the user's yes, and says which one it is.
+
+Also:
+
+- The `keep://note/{id}` resource marks a note someone else may have written, as the tools do, and the label index marks its title.
+- A note that someone outside the trusted list can edit stays marked untrusted after you edit it. Keep does not record who wrote each part of a note.
+- Notes sent to the trash, and items removed, add up across calls. Past the limit within 10 minutes, SuperKeep asks too.
+
+These were reported in a private security review. Thank you.
+
+### Fixed
+
+- With two SuperKeep processes on one computer (two apps, or two Claude Code sessions), the undo history could lose entries. Entries are now only added to the journal, and the one rewrite, which removes old entries, holds a lock.
+- With a scope label, a note created by another SuperKeep process can be changed without restarting.
+- The sign-in window waits 10 minutes instead of 15, since its temporary folder holds a Google session while it is open.
+
+### Release
+
+- Publishing waits until CI has passed on the tagged commit, on every system. GitHub Actions are pinned to a commit, and npm to a version.
+
 ## [0.2.1] - 2026-12-05
 
 ### Safer

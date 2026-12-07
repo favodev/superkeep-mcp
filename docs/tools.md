@@ -284,12 +284,13 @@ Changes made through SuperKeep in the last 30 days, newest first, with the ids k
 
 **Undo changes** · changes notes · can replace or remove content
 
-Revert changes from keep_history: the latest one not yet undone by default, a given id, or the last `count`. Puts back the previous fields on the current note (edits made since in other fields survive), re-creates removed items and labels, and moves notes the change created to the trash. Notes deleted forever cannot come back.
+Revert changes from keep_history: the latest one not yet undone by default, a given id, or the last `count`. Puts back the previous fields on the current note (edits made since in other fields survive), re-creates removed items, reverts what the change did to labels, and moves notes the change created to the trash. Notes deleted forever cannot come back. Like any other change, it asks first before putting content back into a note other people can read now, or inviting someone again.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `id` | string |  |  |
 | `count` | integer (1–10) |  | Undo the last N changes (default 1) |
+| `confirm_token` | string |  | Only when a previous call returned confirmation_required and the user agreed |
 
 ## keep_share
 

@@ -166,13 +166,32 @@ describe('sharing', () => {
     expect(fake.get(note.id)!.roleInfo!.map((x) => x.email)).toEqual(['me@example.com', 'luis@example.com']);
   });
 
-  it('undo of a removal invites the person again', async () => {
-    const { fake, svc } = await setup();
+  it('undo of a removal invites the person again, asking first, and only while sharing is on', async () => {
+    const off = await setup();
+    const kept = (await off.svc.create({ kind: 'note', title: 'Notas', text: '' })).notes[0]!;
+    off.fake.external(kept.id, { roleInfo: [{ email: 'me@example.com', role: 'O' }, { email: 'ana@example.com', role: 'W' }] });
+    await off.svc.share(kept.id, { remove: ['ana@example.com'] }, { confirmed: true });
+    const refused = await code(off.svc.undo(undefined, { confirmed: true }));
+    expect(refused).toBe('unsupported');
+    expect(off.fake.get(kept.id)!.roleInfo).toEqual([]);
+
+    await rm(dir, { recursive: true, force: true });
+    const { fake, svc } = await setup({ toolsets: ['core', 'write', 'history', 'sharing'] });
     const note = (await svc.create({ kind: 'note', title: 'Notas', text: '' })).notes[0]!;
     fake.external(note.id, { roleInfo: [{ email: 'me@example.com', role: 'O' }, { email: 'ana@example.com', role: 'W' }] });
     await svc.share(note.id, { remove: ['ana@example.com'] }, { confirmed: true });
     expect(fake.get(note.id)!.roleInfo).toEqual([]);
-    await svc.undo();
+    let asked: UserError | undefined;
+    try {
+      await svc.undo();
+    } catch (err) {
+      asked = err as UserError;
+    }
+    expect(asked?.code).toBe('confirm_required');
+    expect(asked?.message).toContain('This invites ana@example.com to "Notas" again');
+    expect(asked?.data?.preview).toMatchObject({ invite: ['ana@example.com'] });
+    expect(fake.get(note.id)!.roleInfo).toEqual([]);
+    await svc.undo(undefined, { confirmed: true });
     expect(fake.get(note.id)!.roleInfo!.map((x) => x.email)).toEqual(['me@example.com', 'ana@example.com']);
   });
 

@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "superkeep-mcp",
   "display_name": "SuperKeep",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Google Keep for your AI: search, read, write and organize notes, checklists and labels.",
   "long_description": "SuperKeep connects Claude and other MCP clients to your Google Keep. Search every note (accents and typos forgiven, text inside images included), read and edit notes and checklists, attach images, organize labels, colors, pins and archive, see each note's version history and export your notes to Markdown, Obsidian or JSON. Every change is journaled and can be undone. Risky changes ask first. Sign in once from the chat (Google's own sign-in page opens in a browser window) or with `npx superkeep-mcp login`; your token stays in the system keychain and your notes in an encrypted local copy.\n\nNot affiliated with, endorsed by or sponsored by Google. Google Keep is a trademark of Google LLC.",
   "author": {

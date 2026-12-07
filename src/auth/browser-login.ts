@@ -225,6 +225,12 @@ async function removeForGood(dir: string): Promise<boolean> {
 
 const LOGIN_PREFIX = 'superkeep-login-';
 const OWNER_FILE = 'owner.pid';
+/**
+ * How long the window waits for the sign-in. The temporary folder holds a
+ * whole Google web session while it is open, so not longer than a sign-in with
+ * two-step verification needs.
+ */
+const SIGN_IN_MS = 10 * 60_000;
 /** Longer than a sign-in may last, so a folder this old belongs to no running one. */
 const STALE_MS = 60 * 60_000;
 
@@ -311,7 +317,7 @@ export async function captureCookie(opts: CaptureOptions): Promise<CaptureResult
     );
     let failed = '';
     child.on('error', (err) => (failed = err.message));
-    const deadline = started + (opts.timeoutMs ?? 15 * 60_000);
+    const deadline = started + (opts.timeoutMs ?? SIGN_IN_MS);
     const look = async () => cookieFromNetLog(await tail.read(), opts.cookie, opts.valuePrefix);
     for (;;) {
       await sleep(400);

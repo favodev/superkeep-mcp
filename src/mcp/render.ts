@@ -103,7 +103,7 @@ export function detailed(v: NoteView, svc: KeepService, opts: { textCap?: number
     ...(v.reminder ? { reminder: { googleTasksId: v.reminder.taskId } } : {}),
     ...(v.category ? { category: v.category } : {}),
     ownedByMe: v.ownedByMe,
-    ...(svc.isUntrusted(v) ? { untrusted: true, lastModifiedBy: v.lastModifiedBy } : {}),
+    ...(svc.isUntrusted(v) ? { untrusted: true, ...(v.lastModifiedBy && v.lastModifiedBy.toLowerCase() !== svc.email.toLowerCase() ? { lastModifiedBy: v.lastModifiedBy } : {}) } : {}),
     ...(v.url ? { url: v.url } : {}),
   };
 }

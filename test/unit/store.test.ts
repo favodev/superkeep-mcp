@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { childIndex, toNoteView } from '../../src/protocol/model.ts';
 import { applyResponse, emptyState } from '../../src/protocol/sync.ts';
-import { newKey } from '../../src/store/crypto.ts';
+import { encrypt, newKey } from '../../src/store/crypto.ts';
 import { Journal } from '../../src/store/journal.ts';
 import { SearchIndex, fold } from '../../src/store/search.ts';
 import { SnapshotStore } from '../../src/store/snapshot.ts';
@@ -49,17 +49,56 @@ describe('SnapshotStore', () => {
 });
 
 describe('Journal', () => {
-  it('appends, reads back, drops expired entries and marks undo', async () => {
-    let now = Date.parse('2026-12-04T12:00:00Z');
+  it('appends, reads back, drops expired entries, and knows an entry was undone from the undo itself', async () => {
+    const now = Date.parse('2026-12-04T12:00:00Z');
     const journal = new Journal(dir, 'a@example.com', newKey(), { retentionDays: 30, now: () => now });
     const base = { tool: 'keep_update', summary: 's', noteIds: ['n'], before: [], created: [] };
     await journal.append({ ...base, id: 'old', at: '2026-10-01T00:00:00Z' });
     await journal.append({ ...base, id: 'new', at: '2026-12-04T11:00:00Z' });
     expect((await journal.entries()).map((e) => e.id)).toEqual(['new']);
-    await journal.markUndone('new', 'u1');
+    await journal.append({ ...base, tool: 'keep_undo', id: 'u1', at: '2026-12-04T11:30:00Z', undoOf: 'new' });
     expect((await journal.get('new'))?.undone).toBe('u1');
+    expect((await journal.get('u1'))?.undoOf).toBe('new');
     const text = await readFile(journal.file, 'utf8');
     expect(text.includes('keep_update')).toBe(false);
+  });
+
+  it('still reads journals that stored undone on the entry (before 0.2.2)', async () => {
+    const key = newKey();
+    const journal = new Journal(dir, 'a@example.com', key);
+    const base = { tool: 'keep_update', summary: 's', noteIds: ['n'], before: [], created: [], at: new Date().toISOString() };
+    // 0.2.1 rewrote the file with `undone` on the entry and nothing on the undo.
+    const line = (e: object) => encrypt(key, Buffer.from(JSON.stringify(e)), 'superkeep-journal:a@example.com').toString('base64');
+    await writeFile(journal.file, `${line({ ...base, id: 'e1', undone: 'u1' })}\n${line({ ...base, tool: 'keep_undo', id: 'u1' })}\n`);
+    expect((await journal.get('e1'))?.undone).toBe('u1');
+    expect((await journal.get('u1'))?.undoOf).toBe('e1');
+  });
+
+  it('keeps every entry when two processes write at once, and while one prunes', async () => {
+    const key = newKey();
+    const now = Date.parse('2026-12-04T12:00:00Z');
+    const a = new Journal(dir, 'me@example.com', key, { now: () => now });
+    const b = new Journal(dir, 'me@example.com', key, { now: () => now });
+    const entry = (id: string, at = new Date(now).toISOString()) => ({ id, at, tool: 'keep_update', summary: id, noteIds: [], before: [], created: [] });
+    await a.append(entry('expired', '2026-10-01T00:00:00Z'));
+    await a.append(entry('e1'));
+    // A undoes e1 while B writes: nothing is rewritten, so nothing is lost.
+    await Promise.all([a.append({ ...entry('u1'), tool: 'keep_undo', undoOf: 'e1' }), b.append(entry('e2'))]);
+    // A prunes (the one rewrite) while B keeps appending.
+    await Promise.all([a.prune(), ...Array.from({ length: 20 }, (_, k) => b.append(entry(`b${k}`)))]);
+    const ids = (await b.entries()).map((e) => e.id);
+    expect(ids).not.toContain('expired');
+    expect(new Set(ids)).toEqual(new Set(['e1', 'u1', 'e2', ...Array.from({ length: 20 }, (_, k) => `b${k}`)]));
+    expect((await b.get('e1'))?.undone).toBe('u1');
+  });
+
+  it('takes over a lock left by a process that died', async () => {
+    const journal = new Journal(dir, 'me@example.com', newKey());
+    // A pid that is not running (the largest pid no system hands out).
+    await writeFile(`${journal.file}.lock`, '4194304');
+    const entry = { id: 'e1', at: new Date().toISOString(), tool: 'keep_update', summary: 's', noteIds: [], before: [], created: [] };
+    await journal.append(entry);
+    expect((await journal.entries()).map((e) => e.id)).toEqual(['e1']);
   });
 
   it('takes entries past retention out of the file, not only out of what it returns', async () => {

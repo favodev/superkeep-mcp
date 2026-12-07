@@ -6,6 +6,10 @@
 #      CHANGELOG section as notes.
 #   3. The MCP Registry (server.json), signed in through GitHub OIDC.
 #
+# Nothing is published until CI (every OS, the system tests included) has
+# passed on the tagged commit. Actions are pinned to a commit and npm to a
+# version: this job can publish in the maintainer's name.
+#
 # Each step is skipped when that place already has the version, so a release
 # that stopped halfway can be finished by running this workflow by hand with
 # the tag (Actions → Release → Run workflow, or
@@ -25,9 +29,38 @@ permissions:
   contents: read
 
 jobs:
+  ci-passed:
+    name: CI passed on the tagged commit
+    if: github.repository == 'favodev/superkeep-mcp'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Wait for CI on the tagged commit, and require it green
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          for attempt in $(seq 1 60); do
+            state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$sha" --limit 1 --json status,conclusion --jq '.[0] // empty | "\(.status) \(.conclusion)"')
+            case "$state" in
+              "completed success") echo "CI passed on $sha"; exit 0 ;;
+              completed*) echo "CI did not pass on $sha ($state). Fix it, push, and tag the commit whose CI is green."; exit 1 ;;
+              "") echo "No CI run for $sha yet" ;;
+              *) echo "CI on $sha: $state" ;;
+            esac
+            sleep 30
+          done
+          echo "CI did not finish on $sha within 30 minutes. Run this workflow again once it has."
+          exit 1
+
   release:
     # Only the public repo publishes; a copy of this file elsewhere does nothing.
     if: github.repository == 'favodev/superkeep-mcp'
+    needs: ci-passed
     runs-on: ubuntu-latest
     permissions:
       contents: write # the GitHub Release
@@ -36,15 +69,15 @@ jobs:
       MCP_PUBLISHER_VERSION: v1.8.21
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - name: npm new enough for trusted publishing
-        run: npm install -g npm@latest
+        run: npm install -g npm@12.2.3
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
