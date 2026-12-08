@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.favodev/superkeep-mcp",
   "title": "SuperKeep",
-  "description": "Google Keep for your AI: search, read, write and organize notes, checklists and labels.",
+  "description": "Google Keep MCP server: search, write and organize notes, checklists and labels. Undo any change.",
   "icons": [
     { "src": "https://raw.githubusercontent.com/favodev/superkeep-mcp/main/assets/icon.png", "mimeType": "image/png", "sizes": ["512x512"] }
   ],
@@ -10,12 +10,12 @@
     "url": "https://github.com/favodev/superkeep-mcp",
     "source": "github"
   },
-  "version": "0.2.2",
+  "version": "0.2.3",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "superkeep-mcp",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "transport": {
         "type": "stdio"
       },

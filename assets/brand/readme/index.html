@@ -9,6 +9,10 @@
     confirm   18.2 – 32.2 s   GIF: a shared list asks before it changes
     export    32.2 s          still: the export in a terminal and an editor
     flow      33.2 s          still: where SuperKeep sits
+    intro     34.2 – 37.2 s   video: title card
+    outro     37.2 – 41.2 s   video: closing card
+  The launch video (launch/superkeep-demo.mp4) is intro, hero, confirm, outro;
+  scripts/readme-demo/video.ts cuts it.
 -->
 <html lang="en">
   <head>
@@ -366,7 +370,7 @@
     </style>
   </head>
   <body>
-    <div id="root" data-composition-id="main" data-start="0" data-duration="34.2" data-width="1280" data-height="720">
+    <div id="root" data-composition-id="main" data-start="0" data-duration="41.2" data-width="1280" data-height="720">
       <div
         id="hero"
         data-composition-id="hero"
@@ -406,6 +410,28 @@
         data-composition-src="compositions/flow.html"
         data-start="33.2"
         data-duration="1"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1280"
+        data-height="720"
+      ></div>
+      <div
+        id="intro"
+        data-composition-id="intro"
+        data-composition-src="compositions/intro.html"
+        data-start="34.2"
+        data-duration="3"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1280"
+        data-height="720"
+      ></div>
+      <div
+        id="outro"
+        data-composition-id="outro"
+        data-composition-src="compositions/outro.html"
+        data-start="37.2"
+        data-duration="4"
         data-track-index="1"
         data-track-kind="graphics"
         data-width="1280"

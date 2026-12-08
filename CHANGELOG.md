@@ -4,6 +4,16 @@ All notable changes to SuperKeep are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-08
+
+No change to how SuperKeep works.
+
+### Documentation
+
+- The README shows SuperKeep at work: a demo in Claude Code, a confirmation, the export and how SuperKeep fits between your AI app and Google Keep. They are made from real sessions over demo notes, and `scripts/readme-demo/` rebuilds them.
+- A short "Why SuperKeep" section, and the package now describes itself as a Google Keep MCP server, so people who search for one find it.
+- `llms-install.md` lets AI agents such as Cline install SuperKeep by themselves, and `glama.json` lets the maintainer manage SuperKeep's listing on Glama.
+
 ## [0.2.2] - 2026-12-07
 
 ### Security

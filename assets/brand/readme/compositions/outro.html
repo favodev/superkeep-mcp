@@ -1,0 +1,87 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+    }
+    #o-stage .center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    #o-kicker {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--mint);
+    }
+    #o-head {
+      margin-top: 18px;
+      font-size: 60px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+    #o-cmd {
+      margin-top: 40px;
+      padding: 20px 34px;
+      border-radius: 16px;
+      font-family: var(--mono);
+      font-size: 34px;
+      background: var(--term);
+      border: 1px solid rgba(139, 124, 246, 0.35);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    #o-cmd .gt {
+      color: var(--mint);
+    }
+    #o-url {
+      margin-top: 34px;
+      font-size: 28px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    #o-url b {
+      color: var(--text);
+      font-weight: 600;
+    }
+    #o-points {
+      display: flex;
+      gap: 26px;
+      margin-top: 26px;
+      font-size: 21px;
+      color: var(--muted);
+    }
+    #o-points i {
+      font-style: normal;
+      color: var(--violet);
+    }
+  </style>
+  <div id="root" data-composition-id="outro" data-width="1280" data-height="720">
+    <div class="stage clip" id="o-stage" data-start="0" data-duration="4" data-track-index="0">
+      <div class="center">
+        <div id="o-kicker">Free and open source</div>
+        <div id="o-head">Your Keep, in any AI app.</div>
+        <div id="o-cmd"><span class="gt">$</span> npx -y superkeep-mcp</div>
+        <div id="o-url">github.com/<b>favodev/superkeep-mcp</b></div>
+        <div id="o-points"><span>Undo any change</span><i>·</i><span>Asks before risky ones</span><i>·</i><span>Runs on your computer</span></div>
+      </div>
+      <div class="mark"><img src="assets/icon.png" alt="" />SuperKeep <span>for Google Keep</span></div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo('#o-kicker', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out' }, 0.15);
+      tl.fromTo('#o-head', { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 0.3);
+      tl.fromTo('#o-cmd', { opacity: 0, y: 16, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.5, ease: 'power3.out' }, 0.55);
+      tl.fromTo('#o-url', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out' }, 0.85);
+      tl.fromTo('#o-points', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out' }, 1.05);
+      window.__timelines['outro'] = tl;
+    })();
+  </script>
+</template>

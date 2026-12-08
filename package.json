@@ -1,7 +1,7 @@
 {
   "name": "superkeep-mcp",
-  "version": "0.2.2",
-  "description": "SuperKeep MCP: give any AI superpowers over your Google Keep. Not affiliated with Google.",
+  "version": "0.2.3",
+  "description": "Google Keep MCP server: search, write, organize and undo your Keep notes from Claude, Codex, Cursor, VS Code or any MCP app. Not affiliated with Google.",
   "mcpName": "io.github.favodev/superkeep-mcp",
   "license": "MIT",
   "author": "favodev",
@@ -34,11 +34,22 @@
   },
   "keywords": [
     "mcp",
+    "mcp-server",
     "model-context-protocol",
     "google-keep",
+    "google-keep-mcp",
+    "keep-mcp",
     "keep",
+    "gkeep",
     "notes",
+    "checklists",
     "claude",
+    "claude-desktop",
+    "claude-code",
+    "codex",
+    "cursor",
+    "vscode",
+    "obsidian",
     "ai"
   ],
   "repository": {

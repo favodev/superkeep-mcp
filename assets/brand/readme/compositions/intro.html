@@ -1,0 +1,78 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+    }
+    #i-stage .center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    #i-icon {
+      width: 150px;
+      height: 150px;
+      border-radius: 34px;
+      filter: drop-shadow(0 24px 50px rgba(0, 0, 0, 0.5));
+    }
+    #i-title {
+      margin-top: 30px;
+      font-size: 92px;
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      line-height: 1;
+    }
+    #i-tag {
+      margin-top: 22px;
+      font-size: 34px;
+      font-weight: 500;
+      color: var(--muted);
+      letter-spacing: -0.01em;
+    }
+    #i-tag b {
+      color: var(--text);
+      font-weight: 500;
+    }
+    #i-apps {
+      display: flex;
+      gap: 12px;
+      margin-top: 40px;
+    }
+    #i-apps span {
+      padding: 9px 20px;
+      border-radius: 999px;
+      font-size: 22px;
+      font-weight: 500;
+      background: rgba(11, 13, 31, 0.55);
+      border: 1px solid rgba(139, 124, 246, 0.35);
+    }
+    #i-apps span.any {
+      color: var(--mint);
+      border-color: rgba(61, 242, 176, 0.4);
+    }
+  </style>
+  <div id="root" data-composition-id="intro" data-width="1280" data-height="720">
+    <div class="stage clip" id="i-stage" data-start="0" data-duration="3" data-track-index="0">
+      <div class="center">
+        <img id="i-icon" src="assets/icon.png" alt="" />
+        <div id="i-title">SuperKeep</div>
+        <div id="i-tag">Give any AI superpowers over your <b>Google Keep</b>.</div>
+        <div id="i-apps"><span>Claude</span><span>Codex</span><span>Cursor</span><span>VS Code</span><span class="any">any MCP app</span></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo('#i-icon', { opacity: 0, scale: 0.82, y: 10 }, { opacity: 1, scale: 1, y: 0, duration: 0.6, ease: 'back.out(1.6)' }, 0.1);
+      tl.fromTo('#i-title', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 0.3);
+      tl.fromTo('#i-tag', { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 0.5);
+      tl.fromTo('#i-apps span', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out', stagger: 0.07 }, 0.75);
+      window.__timelines['intro'] = tl;
+    })();
+  </script>
+</template>

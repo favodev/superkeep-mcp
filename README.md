@@ -5,12 +5,22 @@
 [![npm](https://img.shields.io/npm/v/superkeep-mcp)](https://www.npmjs.com/package/superkeep-mcp)
 [![CI](https://github.com/favodev/superkeep-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/favodev/superkeep-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![SuperKeep on Glama](https://glama.ai/mcp/servers/favodev/superkeep-mcp/badges/score.svg)](https://glama.ai/mcp/servers/favodev/superkeep-mcp)
 
 SuperKeep connects Claude, Codex, Cursor, VS Code and any other app that runs local MCP servers to your Google Keep. Ask in plain words and the AI searches, reads, writes and organizes your notes, checklists and labels, attaches images, brings back earlier versions and exports everything to files. Every change can be undone.
 
 <p align="center">
   <img src="assets/readme/demo.gif" alt="Claude Code with SuperKeep. Asked to add milk and coffee to the shopping list, it adds coffee and skips milk, which is already there. Asked to make the list red and then undo that, it does both. Beside the terminal, the note and SuperKeep's undo journal change as it works." width="100%">
 </p>
+
+## Why SuperKeep
+
+- **Sign in on Google's own page.** A browser window opens, you sign in, it closes. No master token to dig out, no app password, no Docker. The token stays in your system keychain.
+- **Every change can be undone,** right from the chat, for 30 days.
+- **It asks before risky changes:** many notes at once, a run of notes to the trash, or writing into a note other people can read.
+- **Guards against instructions hidden in notes.** Text from notes other people can write in reaches the AI marked as untrusted data, and risky changes still need your yes.
+- **All of Keep:** notes, checklists, labels, colors, pins, archive, trash, images and the text inside them, version history, and export to Markdown, Obsidian or JSON.
+- **Runs on your computer,** on Windows, macOS and Linux, tested on all three on every change. No server of ours, no telemetry.
 
 ## What you can ask
 
