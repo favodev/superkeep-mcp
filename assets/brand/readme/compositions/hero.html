@@ -1,0 +1,173 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+    }
+    #h-coffee .hl {
+      background: rgba(61, 242, 176, 0.16);
+    }
+    #h-milk .hl {
+      background: rgba(139, 124, 246, 0.16);
+    }
+    #h-below {
+      position: relative;
+    }
+  </style>
+  <div id="root" data-composition-id="hero" data-width="1280" data-height="720">
+    <div class="stage clip" id="h-stage" data-start="0" data-duration="18.2" data-track-index="0">
+      <div class="term">
+        <div class="term-bar">
+          <div class="lights"><i></i><i></i><i></i></div>
+          ~ — claude
+        </div>
+        <div class="term-body">
+          <div class="lines" id="h-lines" data-layout-allow-overflow>
+            <div class="ln you" id="h-l1"><div class="band" id="h-band1"></div><span class="gt">&gt; </span><span class="typed" id="h-t1">Add milk and coffee to my shopping list.</span><span class="cursor" id="h-c1"></span></div>
+            <div class="ln blank"> </div>
+            <div class="ln tool" id="h-l3"><span class="bullet" id="h-b3">⏺</span> <b>superkeep - keep_search</b><span class="mcp"> (MCP)</span><span class="args">(query: "shopping", kind: "list")</span></div>
+            <div class="ln res" id="h-l4">  ⎿  Found 1 note: "Shopping list"</div>
+            <div class="ln tool" id="h-l5"><span class="bullet" id="h-b5">⏺</span> <b>superkeep - keep_add_items</b><span class="mcp"> (MCP)</span><span class="args">(items: ["milk", "coffee"])</span></div>
+            <div class="ln res" id="h-l6">  ⎿  Added 1 item to "Shopping list", skipped 1 duplicate</div>
+            <div class="ln blank"> </div>
+            <div class="ln" id="h-l8">⏺ I added coffee to your "Shopping list". Milk was already on</div>
+            <div class="ln" id="h-l9">  it and still unchecked, so I didn't add it twice.</div>
+            <div class="ln blank"> </div>
+            <div class="ln you" id="h-l11"><div class="band" id="h-band11"></div><span class="gt">&gt; </span><span class="typed" id="h-t11">Make my shopping list red. Actually, no: undo that.</span><span class="cursor" id="h-c11"></span></div>
+            <div class="ln blank"> </div>
+            <div class="ln tool" id="h-l13"><span class="bullet" id="h-b13">⏺</span> <b>superkeep - keep_search</b><span class="mcp"> (MCP)</span><span class="args">(query: "shopping")</span></div>
+            <div class="ln res" id="h-l14">  ⎿  Found 1 note: "Shopping list"</div>
+            <div class="ln tool" id="h-l15"><span class="bullet" id="h-b15">⏺</span> <b>superkeep - keep_update</b><span class="mcp"> (MCP)</span><span class="args">(color: "red")</span></div>
+            <div class="ln res" id="h-l16">  ⎿  Updated "Shopping list": color red</div>
+            <div class="ln tool" id="h-l17"><span class="bullet" id="h-b17">⏺</span> <b>superkeep - keep_undo</b><span class="mcp"> (MCP)</span><span class="args">(id: "59a079f8")</span></div>
+            <div class="ln res" id="h-l18">  ⎿  Undid: Updated "Shopping list": color red</div>
+            <div class="ln blank"> </div>
+            <div class="ln" id="h-l20" data-hold>⏺ I made your <b>Shopping list</b> red, then undid it. It's back to</div>
+            <div class="ln" id="h-l21">  the default color, and its items weren't changed.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="cap"><span class="dot"></span>Your Google Keep</div>
+        <div class="card">
+          <div class="card-bg" id="h-cardbg"></div>
+          <div class="card-in">
+            <div class="card-head">
+              <span class="card-title">Shopping list</span>
+              <span class="tag" id="h-undone">↺ Undone</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a9a6d8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5" /><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z" /></svg>
+            </div>
+            <ul class="items">
+              <li class="item" id="h-milk"><div class="hl"></div><span class="box"></span><span class="label-text">milk</span><span class="tag" id="h-milk-tag">already on the list</span></li>
+              <li class="item"><span class="box"></span><span class="label-text">bread</span></li>
+              <li class="item"><span class="box"></span><span class="label-text">tomatoes</span></li>
+              <li class="item" id="h-coffee"><div class="hl"></div><span class="box"></span><span class="label-text">coffee</span></li>
+            </ul>
+            <div id="h-below">
+              <div class="item done"><span class="box"></span><span class="label-text">eggs</span></div>
+              <div class="chips"><span class="chip">Home</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="h-journal">
+        <div class="cap" style="margin-top: 28px">SuperKeep journal</div>
+        <div class="panel">
+          <div class="placeholder" id="h-empty">Every change lands here, ready to undo.</div>
+          <div class="entry" id="h-e1"><span class="id">f8242244</span><span class="sum">Added 1 item to "Shopping list"</span></div>
+          <div class="entry" id="h-e2"><span class="id">59a079f8</span><span class="sum" id="h-e2s">Updated "Shopping list": color red</span></div>
+          <div class="entry" id="h-e3"><span class="id">42589b0f</span><span class="sum">Undid: Updated "Shopping list": color red</span></div>
+        </div>
+        </div>
+      </div>
+
+      <div class="mark"><img src="assets/icon.png" alt="" />SuperKeep <span>for Google Keep</span></div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const tl = gsap.timeline({ paused: true });
+      const CW = 10.8; // JetBrains Mono at 18px: 0.6 em a character
+      const ROW = 38; // one checklist row
+      const RED = '#7a2236';
+      const CARD = '#1d2150';
+      const GREY = '#8f8cc2';
+      const MINT = '#3df2b0';
+
+      const show = (sel, at) => tl.fromTo(sel, { opacity: 0, y: 5 }, { opacity: 1, y: 0, duration: 0.18, ease: 'power2.out' }, at);
+      const blink = (sel, from, to) => {
+        for (let t = from; t < to - 0.01; t += 1) {
+          tl.set(sel, { opacity: 1 }, t);
+          if (t + 0.5 < to) tl.set(sel, { opacity: 0 }, t + 0.5);
+        }
+      };
+      // The person types: the cursor blinks, then the text appears a character at a time.
+      const type = (m, cursorFrom, at, dur) => {
+        const n = document.querySelector(m.text).textContent.length;
+        blink(m.cursor, cursorFrom, at);
+        tl.set(m.cursor, { opacity: 1 }, at);
+        tl.fromTo(m.text, { clipPath: 'inset(0% 100% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: dur, ease: 'steps(' + n + ')' }, at);
+        tl.fromTo(m.cursor, { x: 0 }, { x: n * CW, duration: dur, ease: 'steps(' + n + ')' }, at);
+        tl.set(m.cursor, { opacity: 0 }, at + dur + 0.2);
+        tl.fromTo(m.band, { opacity: 0 }, { opacity: 1, duration: 0.15 }, at + dur + 0.2);
+      };
+      // A tool call: grey dot that pulses while it runs, mint when it is done, then its result.
+      const call = (c, at, done) => {
+        show(c.line, at);
+        tl.set(c.dot, { color: GREY, opacity: 1 }, at);
+        for (let t = at + 0.2; t < done - 0.1; t += 0.3) {
+          tl.set(c.dot, { opacity: 0.25 }, t);
+          tl.set(c.dot, { opacity: 1 }, t + 0.15);
+        }
+        tl.set(c.dot, { color: MINT, opacity: 1 }, done);
+        show(c.result, done);
+      };
+
+      // 1. "Add milk and coffee to my shopping list."
+      type({ text: '#h-t1', cursor: '#h-c1', band: '#h-band1' }, 0, 0.9, 1.4);
+      call({ line: '#h-l3', dot: '#h-b3', result: '#h-l4' }, 2.75, 3.25);
+      call({ line: '#h-l5', dot: '#h-b5', result: '#h-l6' }, 3.55, 4.25);
+      // The card: coffee joins the list, milk was already there.
+      tl.fromTo('#h-cardbg', { clipPath: 'inset(0px 0px 38px 0px round 16px)' }, { clipPath: 'inset(0px 0px 0px 0px round 16px)', duration: 0.35, ease: 'power2.inOut' }, 4.25);
+      tl.fromTo(['#h-below', '#h-journal'], { y: -ROW }, { y: 0, duration: 0.35, ease: 'power2.inOut' }, 4.25);
+      tl.fromTo('#h-coffee', { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.3, ease: 'power2.out' }, 4.4);
+      tl.fromTo('#h-coffee .hl', { opacity: 0 }, { opacity: 1, duration: 0.25 }, 4.4);
+      tl.to('#h-coffee .hl', { opacity: 0, duration: 0.6 }, 7.4);
+      tl.fromTo('#h-milk .hl', { opacity: 0 }, { opacity: 1, duration: 0.25 }, 4.4);
+      tl.fromTo('#h-milk-tag', { opacity: 0, x: -6 }, { opacity: 1, x: 0, duration: 0.25 }, 4.45);
+      tl.to(['#h-milk .hl', '#h-milk-tag'], { opacity: 0, duration: 0.4 }, 7.4);
+      tl.fromTo('#h-empty', { opacity: 1 }, { opacity: 0, duration: 0.2 }, 4.25);
+      show('#h-e1', 4.4);
+      show('#h-l8', 5.0);
+      show('#h-l9', 5.12);
+
+      // 2. "Make my shopping list red. Actually, no: undo that."
+      tl.fromTo('#h-l11', { opacity: 0 }, { opacity: 1, duration: 0.01 }, 7.6);
+      type({ text: '#h-t11', cursor: '#h-c11', band: '#h-band11' }, 7.6, 8.0, 1.8);
+      call({ line: '#h-l13', dot: '#h-b13', result: '#h-l14' }, 10.3, 10.75);
+      call({ line: '#h-l15', dot: '#h-b15', result: '#h-l16' }, 11.05, 11.55);
+      tl.fromTo('#h-cardbg', { backgroundColor: CARD }, { backgroundColor: RED, duration: 0.45, ease: 'power2.out', immediateRender: false }, 11.55);
+      show('#h-e2', 11.6);
+      call({ line: '#h-l17', dot: '#h-b17', result: '#h-l18' }, 12.6, 13.1);
+      tl.to('#h-cardbg', { backgroundColor: CARD, duration: 0.45, ease: 'power2.out' }, 13.1);
+      tl.fromTo('#h-undone', { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2)' }, 13.2);
+      tl.set('#h-e2s', { color: GREY, textDecoration: 'line-through' }, 13.15);
+      show('#h-e3', 13.2);
+      // Two lines scroll up to make room for the answer.
+      tl.fromTo('#h-lines', { y: 0 }, { y: -57.6, duration: 0.25, ease: 'power2.out' }, 13.5);
+      show('#h-l20', 13.6);
+      show('#h-l21', 13.72);
+
+      // Back to the first frame, so the GIF loops without a jump.
+      const END = 17.5;
+      tl.to('#h-lines', { opacity: 0, duration: 0.45, ease: 'power1.in' }, END);
+      tl.to(['#h-coffee', '#h-undone', '#h-e1', '#h-e2', '#h-e3'], { opacity: 0, duration: 0.4 }, END);
+      tl.to(['#h-below', '#h-journal'], { y: -ROW, duration: 0.4, ease: 'power2.inOut' }, END + 0.2);
+      tl.to('#h-cardbg', { clipPath: 'inset(0px 0px 38px 0px round 16px)', duration: 0.4, ease: 'power2.inOut' }, END + 0.2);
+      tl.to('#h-empty', { opacity: 1, duration: 0.3 }, END + 0.3);
+
+      window.__timelines['hero'] = tl;
+    })();
+  </script>
+</template>

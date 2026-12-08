@@ -1,0 +1,265 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+    }
+    #c-lines {
+      position: relative;
+    }
+    #c-below {
+      position: relative;
+    }
+    .shared {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 16px;
+      color: var(--muted);
+    }
+    .avatar {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+      background: #f2b880;
+    }
+    #c-cake .label-text {
+      color: var(--muted);
+    }
+    #c-cake .hl {
+      background: rgba(61, 242, 176, 0.16);
+    }
+    #c-cake .ghost {
+      position: absolute;
+      left: -10px;
+      right: -10px;
+      top: 2px;
+      bottom: 2px;
+      border-radius: 8px;
+      border: 1.5px dashed rgba(139, 124, 246, 0.6);
+    }
+    /* SuperKeep's confirmation, as the terminal shows it. */
+    .dlg {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 150px;
+      padding: 10px 18px 12px;
+      border: 1.5px solid var(--violet);
+      border-radius: 10px;
+      background: #13153a;
+      opacity: 0;
+    }
+    .dlg div {
+      height: 28.8px;
+      white-space: pre;
+    }
+    .dlg .head {
+      color: var(--violet-text);
+      font-weight: 700;
+    }
+    .dlg .msg {
+      color: var(--text);
+    }
+    .dlg .add {
+      color: var(--mint);
+    }
+    .dlg .field {
+      position: relative;
+      color: var(--muted);
+    }
+    .dlg .field b {
+      color: var(--text);
+    }
+    .dlg .chk {
+      position: relative;
+      display: inline-block;
+      width: 43.2px;
+      color: var(--text);
+    }
+    .dlg .chk i {
+      position: absolute;
+      left: 10.8px;
+      top: 0;
+      font-style: normal;
+      color: var(--mint);
+      opacity: 0;
+    }
+    .dlg .btns {
+      display: flex;
+      gap: 12px;
+      height: 32px !important;
+      margin-top: 2px;
+    }
+    .dlg .btn {
+      position: relative;
+      padding: 0 12px;
+      height: 30px;
+      line-height: 30px;
+      border-radius: 6px;
+      color: var(--muted);
+    }
+    .dlg .btn .on {
+      position: absolute;
+      inset: 0;
+      border-radius: 6px;
+      background: var(--mint);
+      opacity: 0;
+    }
+    .dlg .btn span {
+      position: relative;
+    }
+  </style>
+  <div id="root" data-composition-id="confirm" data-width="1280" data-height="720">
+    <div class="stage clip" id="c-stage" data-start="0" data-duration="14" data-track-index="0">
+      <div class="term">
+        <div class="term-bar">
+          <div class="lights"><i></i><i></i><i></i></div>
+          ~ — claude
+        </div>
+        <div class="term-body">
+          <div class="lines" id="c-lines" data-layout-allow-overflow>
+            <div class="ln you" id="c-l1"><div class="band" id="c-band1"></div><span class="gt">&gt; </span><span class="typed" id="c-t1">Add a birthday cake to the party supplies list.</span><span class="cursor" id="c-c1"></span></div>
+            <div class="ln blank"> </div>
+            <div class="ln tool" id="c-l3"><span class="bullet" id="c-b3">⏺</span> <b>superkeep - keep_search</b><span class="mcp"> (MCP)</span><span class="args">(query: "party supplies")</span></div>
+            <div class="ln res" id="c-l4">  ⎿  Found 1 note: "Party supplies" (shared)</div>
+            <div class="ln tool" id="c-l5"><span class="bullet" id="c-b5">⏺</span> <b>superkeep - keep_add_items</b><span class="mcp"> (MCP)</span><span class="args">(items: ["birthday cake"])</span></div>
+            <div class="ln res" id="c-l6">  ⎿  Added 1 item to "Party supplies"</div>
+            <div class="ln blank"> </div>
+            <div class="ln" id="c-l8">⏺ I added "birthday cake" to your <b>Party supplies</b> list, which now</div>
+            <div class="ln" id="c-l9" data-hold>  has balloons, candles and birthday cake. The list is shared</div>
+            <div class="ln" id="c-l10">  with sam@example.com, so they can see the new item too.</div>
+
+            <div class="dlg" id="c-dlg">
+              <div class="head">superkeep asks you to confirm</div>
+              <div> </div>
+              <div class="msg">"Party supplies" is shared with sam@example.com: they will see</div>
+              <div class="msg">the new items. People listed as trusted in SuperKeep's settings</div>
+              <div class="msg">are not asked about.</div>
+              <div> </div>
+              <div class="add">+ birthday cake</div>
+              <div> </div>
+              <div class="field" id="c-field"><span class="chk">[ ]<i id="c-x">x</i></span><b>Confirm</b>  Check to go ahead with the change</div>
+              <div class="btns"><span class="btn" id="c-accept"><b class="on" id="c-accept-on"></b><span id="c-accept-text">Accept</span></span><span class="btn"><span>Decline</span></span><span class="btn"><span>Cancel</span></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="cap"><span class="dot"></span>Your Google Keep</div>
+        <div class="card">
+          <div class="card-bg" id="c-cardbg"></div>
+          <div class="card-in">
+            <div class="card-head">
+              <span class="card-title">Party supplies</span>
+            </div>
+            <ul class="items">
+              <li class="item"><span class="box"></span><span class="label-text">balloons</span></li>
+              <li class="item"><span class="box"></span><span class="label-text">candles</span></li>
+              <li class="item" id="c-cake"><div class="hl"></div><div class="ghost" id="c-ghost"></div><span class="box"></span><span class="label-text" id="c-cake-text">birthday cake</span><span class="tag" id="c-wait">waiting for your OK</span></li>
+            </ul>
+            <div id="c-below">
+              <div class="chips"><span class="chip">Home</span></div>
+              <div class="shared"><span class="avatar">S</span>Shared with sam@example.com</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="c-journal">
+        <div class="cap" style="margin-top: 28px">SuperKeep journal</div>
+        <div class="panel">
+          <div class="placeholder" id="c-empty">Nothing changes until you say yes.</div>
+          <div class="entry" id="c-e1"><span class="id">6d62cb81</span><span class="sum">Added 1 item to "Party supplies"</span></div>
+        </div>
+        </div>
+      </div>
+
+      <div class="mark"><img src="assets/icon.png" alt="" />SuperKeep <span>for Google Keep</span></div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const tl = gsap.timeline({ paused: true });
+      const CW = 10.8;
+      const ROW = 38;
+      const GREY = '#8f8cc2';
+      const MINT = '#3df2b0';
+
+      const show = (sel, at) => tl.fromTo(sel, { opacity: 0, y: 5 }, { opacity: 1, y: 0, duration: 0.18, ease: 'power2.out' }, at);
+      const blink = (sel, from, to) => {
+        for (let t = from; t < to - 0.01; t += 1) {
+          tl.set(sel, { opacity: 1 }, t);
+          if (t + 0.5 < to) tl.set(sel, { opacity: 0 }, t + 0.5);
+        }
+      };
+      const pulse = (sel, from, to) => {
+        for (let t = from; t < to - 0.1; t += 0.3) {
+          tl.set(sel, { opacity: 0.25 }, t);
+          tl.set(sel, { opacity: 1 }, t + 0.15);
+        }
+      };
+
+      // "Add a birthday cake to the party supplies list."
+      const n = document.querySelector('#c-t1').textContent.length;
+      blink('#c-c1', 0, 0.5);
+      tl.set('#c-c1', { opacity: 1 }, 0.5);
+      tl.fromTo('#c-t1', { clipPath: 'inset(0% 100% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.6, ease: 'steps(' + n + ')' }, 0.5);
+      tl.fromTo('#c-c1', { x: 0 }, { x: n * CW, duration: 1.6, ease: 'steps(' + n + ')' }, 0.5);
+      tl.set('#c-c1', { opacity: 0 }, 2.3);
+      tl.fromTo('#c-band1', { opacity: 0 }, { opacity: 1, duration: 0.15 }, 2.3);
+
+      show('#c-l3', 2.6);
+      tl.set('#c-b3', { color: GREY }, 2.6);
+      pulse('#c-b3', 2.8, 3.05);
+      tl.set('#c-b3', { color: MINT, opacity: 1 }, 3.05);
+      show('#c-l4', 3.05);
+
+      // The change waits for a yes: the window, and a ghost row on the card.
+      show('#c-l5', 3.35);
+      tl.set('#c-b5', { color: GREY }, 3.35);
+      pulse('#c-b5', 3.55, 8.75);
+      tl.fromTo('#c-dlg', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out' }, 3.9);
+      tl.fromTo('#c-cardbg', { clipPath: 'inset(0px 0px 38px 0px round 16px)' }, { clipPath: 'inset(0px 0px 0px 0px round 16px)', duration: 0.35, ease: 'power2.inOut' }, 3.9);
+      tl.fromTo(['#c-below', '#c-journal'], { y: -ROW }, { y: 0, duration: 0.35, ease: 'power2.inOut' }, 3.9);
+      tl.fromTo('#c-cake', { opacity: 0 }, { opacity: 1, duration: 0.3 }, 4.05);
+      tl.fromTo('#c-wait', { opacity: 0, x: -6 }, { opacity: 1, x: 0, duration: 0.25 }, 4.15);
+
+      // The person checks Confirm and accepts.
+      tl.set('#c-x', { opacity: 1 }, 7.5);
+      tl.fromTo('#c-accept-on', { opacity: 0 }, { opacity: 1, duration: 0.12 }, 8.2);
+      tl.set('#c-accept-text', { color: '#0b0d1f', fontWeight: 700 }, 8.2);
+      tl.to('#c-dlg', { opacity: 0, y: -4, duration: 0.22, ease: 'power1.in' }, 8.55);
+      tl.set('#c-b5', { color: MINT, opacity: 1 }, 8.75);
+      show('#c-l6', 8.8);
+      tl.to('#c-ghost', { opacity: 0, duration: 0.3 }, 8.8);
+      tl.to('#c-wait', { opacity: 0, duration: 0.25 }, 8.8);
+      tl.fromTo('#c-cake-text', { color: '#a9a6d8' }, { color: '#f4f4fb', duration: 0.3, immediateRender: false }, 8.8);
+      tl.fromTo('#c-cake .hl', { opacity: 0 }, { opacity: 1, duration: 0.25 }, 8.8);
+      tl.to('#c-cake .hl', { opacity: 0, duration: 0.6 }, 11.6);
+      tl.fromTo('#c-empty', { opacity: 1 }, { opacity: 0, duration: 0.2 }, 8.8);
+      show('#c-e1', 8.9);
+      show('#c-l8', 9.35);
+      show('#c-l9', 9.47);
+      show('#c-l10', 9.59);
+
+      // Back to the first frame, so the GIF loops without a jump.
+      const END = 13.3;
+      tl.to('#c-lines', { opacity: 0, duration: 0.45, ease: 'power1.in' }, END);
+      tl.to(['#c-cake', '#c-e1'], { opacity: 0, duration: 0.4 }, END);
+      tl.to(['#c-below', '#c-journal'], { y: -ROW, duration: 0.4, ease: 'power2.inOut' }, END + 0.2);
+      tl.to('#c-cardbg', { clipPath: 'inset(0px 0px 38px 0px round 16px)', duration: 0.4, ease: 'power2.inOut' }, END + 0.2);
+      tl.to('#c-empty', { opacity: 1, duration: 0.3 }, END + 0.3);
+
+      window.__timelines['confirm'] = tl;
+    })();
+  </script>
+</template>

@@ -1,0 +1,180 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+    }
+    #x-term {
+      left: 40px;
+      top: 170px;
+      width: 420px;
+      height: 380px;
+    }
+    #x-term .lines {
+      font-size: 16px;
+      line-height: 27px;
+    }
+    #x-term .ln {
+      height: 27px;
+      opacity: 1;
+    }
+    .x-cmd .gt {
+      color: var(--mint);
+    }
+    .x-out {
+      color: var(--muted);
+    }
+    .x-sum {
+      color: var(--text);
+    }
+    #x-editor {
+      left: 490px;
+      top: 60px;
+      width: 750px;
+      height: 600px;
+    }
+    .x-side {
+      position: absolute;
+      left: 0;
+      top: 38px;
+      bottom: 0;
+      width: 230px;
+      padding: 18px 0;
+      background: rgba(255, 255, 255, 0.025);
+      border-right: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 15px;
+    }
+    .x-side .head {
+      padding: 0 18px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .x-file {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      height: 32px;
+      padding: 0 18px;
+      color: var(--text);
+    }
+    .x-file svg {
+      flex: none;
+    }
+    .x-file.dot {
+      color: var(--dim);
+    }
+    .x-file.on {
+      background: rgba(139, 124, 246, 0.18);
+      box-shadow: inset 2px 0 0 var(--violet);
+    }
+    .x-code {
+      position: absolute;
+      left: 230px;
+      right: 0;
+      top: 38px;
+      bottom: 0;
+      padding: 18px 22px;
+      font-family: var(--mono);
+      font-size: 16px;
+      line-height: 27px;
+      overflow: hidden;
+    }
+    .x-code div {
+      height: 27px;
+      white-space: pre;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .x-code .n {
+      display: inline-block;
+      width: 30px;
+      margin-right: 14px;
+      text-align: right;
+      color: #4d4a78;
+    }
+    .k {
+      color: var(--violet-text);
+    }
+    .v {
+      color: var(--muted);
+    }
+    .s {
+      color: var(--mint);
+    }
+    .d {
+      color: var(--dim);
+    }
+    .h {
+      color: var(--text);
+      font-weight: 700;
+    }
+    .done {
+      color: var(--dim);
+      text-decoration: line-through;
+    }
+  </style>
+  <div id="root" data-composition-id="export" data-width="1280" data-height="720">
+    <div class="stage clip" id="x-stage" data-start="0" data-duration="1" data-track-index="0">
+      <div class="term" id="x-term">
+        <div class="term-bar">
+          <div class="lights"><i></i><i></i><i></i></div>
+          ~ — zsh
+        </div>
+        <div class="term-body">
+          <div class="lines">
+            <div class="ln x-cmd"><span class="gt">$</span> npx superkeep-mcp export</div>
+            <div class="ln x-out">Syncing with Google Keep…</div>
+            <div class="ln x-out">Exporting to ~/SuperKeep export…</div>
+            <div class="ln x-sum">6 notes: 6 written, 0 unchanged.</div>
+            <div class="ln"> </div>
+            <div class="ln x-cmd"><span class="gt">$</span> npx superkeep-mcp export</div>
+            <div class="ln x-out">Syncing with Google Keep…</div>
+            <div class="ln x-out">Exporting to ~/SuperKeep export…</div>
+            <div class="ln x-sum">6 notes: 0 written, 6 unchanged.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="term" id="x-editor">
+        <div class="term-bar">
+          <div class="lights"><i></i><i></i><i></i></div>
+          Shopping list.md — SuperKeep export
+        </div>
+        <div class="x-side">
+          <div class="head">SuperKeep export</div>
+          <div class="x-file dot"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>.superkeep-export.json</div>
+          <div class="x-file"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b7cf6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>Book ideas.md</div>
+          <div class="x-file"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b7cf6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>Lasagna recipe.md</div>
+          <div class="x-file"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b7cf6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>Party supplies.md</div>
+          <div class="x-file on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3df2b0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>Shopping list.md</div>
+          <div class="x-file"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b7cf6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>Team meeting.md</div>
+          <div class="x-file"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b7cf6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>Trip to Lisbon.md</div>
+        </div>
+        <div class="x-code">
+          <div><span class="n">1</span><span class="d">---</span></div>
+          <div><span class="n">2</span><span class="k">id:</span> <span class="v">1796741849722.201352.2966951101</span></div>
+          <div><span class="n">3</span><span class="k">labels:</span> <span class="v">[</span><span class="s">"Home"</span><span class="v">]</span></div>
+          <div><span class="n">4</span><span class="k">pinned:</span> <span class="v">true</span></div>
+          <div><span class="n">5</span><span class="k">created:</span> <span class="v">2026-12-08T14:57:29.722Z</span></div>
+          <div><span class="n">6</span><span class="k">updated:</span> <span class="v">2026-12-08T14:57:29.722Z</span></div>
+          <div><span class="n">7</span><span class="k">url:</span> <span class="v">https://keep.google.com/#LIST/srv-1796741849722.201352.2966951101</span></div>
+          <div><span class="n">8</span><span class="d">---</span></div>
+          <div><span class="n">9</span> </div>
+          <div><span class="n">10</span><span class="h"><span class="k"># </span>Shopping list</span></div>
+          <div><span class="n">11</span> </div>
+          <div><span class="n">12</span><span class="d">- [ ]</span> milk</div>
+          <div><span class="n">13</span><span class="d">- [ ]</span> bread</div>
+          <div><span class="n">14</span><span class="s">- [x]</span> <span class="done">eggs</span></div>
+          <div><span class="n">15</span><span class="d">- [ ]</span> tomatoes</div>
+          <div><span class="n">16</span><span class="d">- [ ]</span> coffee</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    window.__timelines['export'] = gsap.timeline({ paused: true });
+  </script>
+</template>

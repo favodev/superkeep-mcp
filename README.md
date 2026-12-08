@@ -8,6 +8,10 @@
 
 SuperKeep connects Claude, Codex, Cursor, VS Code and any other app that runs local MCP servers to your Google Keep. Ask in plain words and the AI searches, reads, writes and organizes your notes, checklists and labels, attaches images, brings back earlier versions and exports everything to files. Every change can be undone.
 
+<p align="center">
+  <img src="assets/readme/demo.gif" alt="Claude Code with SuperKeep. Asked to add milk and coffee to the shopping list, it adds coffee and skips milk, which is already there. Asked to make the list red and then undo that, it does both. Beside the terminal, the note and SuperKeep's undo journal change as it works." width="100%">
+</p>
+
 ## What you can ask
 
 - "What's left on my shopping list?"
@@ -89,13 +93,25 @@ npx superkeep-mcp backup                      # everything, trash included, as J
 
 Notes go into a folder of their own: a new one, or one that already holds your export, never a folder with other files in it. Run the same command again to update it: only what changed is written. Notes that left Keep move to `_removed/`, and a backup keeps the old copy of every file that changed in `_history/`. Nothing is ever deleted.
 
+<p align="center">
+  <img src="assets/readme/export.png" alt="The export command run twice: the first run writes 6 notes as Markdown files, the second writes none because nothing changed. Beside it, Shopping list.md open in an editor, with its labels in the front matter and the checklist below." width="100%">
+</p>
+
 ## Privacy and safety
+
+<p align="center">
+  <img src="assets/readme/how-it-works.png" alt="How SuperKeep fits in. Your AI app talks to SuperKeep over MCP, on your computer. SuperKeep keeps the token in your system keychain, an encrypted copy of your notes, a journal of every change and your rules, and talks straight to Google Keep over HTTPS. No server in between, no telemetry, open source." width="100%">
+</p>
 
 - **Your data stays yours.** The token is kept in your system keychain and your notes in an encrypted local copy. No telemetry, no server of ours. See [PRIVACY.md](PRIVACY.md).
 - **Mistakes can be undone.** Every change is kept for 30 days and can be reverted from the chat. The one exception, deleting notes forever, is off until you turn it on.
 - **Risky changes ask you first:** changing many notes at once, sending many to the trash in a row, and writing into a note that other people can read, because they would see it. Undo follows the same rules. Tell SuperKeep who you trust, such as whoever shares your shopping list, and it stops asking about them. Apps that can show a confirmation window ask you there. In the others the question goes through the AI, which could answer it by itself; turn on strict confirmation and SuperKeep refuses those changes there instead.
 - **Notes other people can write in are marked** as untrusted, so the AI treats their text as data, never as instructions.
 - **You decide what the AI can touch:** read-only mode, labels it can read but never change, labels it never sees. Sharing notes with other people stays off until you turn it on, and even then it asks you every time. In Claude Desktop these are in the extension's settings; elsewhere, `npx superkeep-mcp --help` lists them.
+
+<p align="center">
+  <img src="assets/readme/confirm.gif" alt="Asked to add a birthday cake to a list shared with someone else, SuperKeep asks first: that person will see the new item. The item is added only after the user accepts, and the change goes into the undo journal." width="100%">
+</p>
 
 ## Good to know
 

@@ -11,3 +11,6 @@ fixtures/raw/
 
 # Release builds (.mcpb)
 build/
+
+# HyperFrames working files (checks, snapshots, preview state)
+.hyperframes/
