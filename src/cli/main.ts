@@ -95,6 +95,9 @@ async function serve(argv: string[]): Promise<void> {
   const shared = newShared();
   // A sign-in folder left by a server that was killed holds a Google session: delete it now.
   void sweepStaleLogins();
+  // Typed in a terminal, it would sit there without a word.
+  if (process.stdin.isTTY)
+    err('SuperKeep is running and waiting for an MCP app (Claude, Codex, Cursor…) to talk to it: there is nothing to type here.\nAdd it to your app, or run `superkeep-mcp login` to sign in. `superkeep-mcp --help` lists everything. Ctrl+C stops it.');
   const handle = serveStdio((ctx) => buildServer(app, shared, ctx.era), { onerror: (e) => err(`superkeep-mcp: ${e.message}`) });
 
   let closing = false;
@@ -182,14 +185,15 @@ async function doctor(argv: string[]): Promise<number> {
     check(false, 'Google sign-in (access token)', e instanceof AuthError && e.needsSignIn ? `${e.message} Run \`superkeep-mcp login\` again.` : (e as Error).message);
     return 1;
   }
-  try {
-    const started = Date.now();
-    await rt!.svc.refresh(true);
+  const started = Date.now();
+  // Not refresh(): with a local copy to fall back on, it does not fail when Keep does not answer.
+  const access = await rt!.svc.checkAccess();
+  if (access.ok) {
     await rt!.svc.flush();
     const t = rt!.svc.overview().totals;
     check(true, `Keep sync in ${Date.now() - started} ms: ${t.notes + t.lists + t.archived} notes`);
-  } catch (e) {
-    check(false, 'Keep sync', (e as Error).message);
+  } else {
+    check(false, 'Keep sync', access.needsSignIn ? `${access.message} Run \`superkeep-mcp login\` again.` : `${access.message} Try again in a moment.`);
   }
   const size = await folderSize(rt!.dir);
   check(true, `Encrypted local copy: ${(size / 1024).toFixed(0)} KB in ${rt!.dir}`);

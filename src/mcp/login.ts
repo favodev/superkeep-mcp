@@ -189,7 +189,7 @@ export function registerLoginTool(server: McpServer, opts: LoginToolOptions): vo
           ? `${before ? 'Google no longer accepts the saved sign-in, so a' : 'A'} browser window opened on the user's computer with Google's sign-in page. Tell the user now, in one short message: sign in as ${email} there and accept; the window closes by itself. SuperKeep never sees the password. Then call keep_login again right away, without waiting for a reply: it returns as soon as they finish.`
           : minutes < 5
             ? `Still waiting for the user to finish signing in as ${email} (the window closes by itself when done). Call keep_login again to keep waiting.`
-            : `The user has not finished signing in after ${minutes} minutes. Ask whether they could sign in as ${email} in the browser window, and call keep_login again when they answer. The window stays open for 15 minutes.`;
+            : `The user has not finished signing in after ${minutes} minutes. Ask whether they could sign in as ${email} in the browser window, and call keep_login again when they answer. The window closes by itself after 10 minutes without a sign-in; keep_login then opens a new one.`;
         return ok({ signedIn: false, waiting: true, account: email, message });
       }
       if (!outcome.ok) {

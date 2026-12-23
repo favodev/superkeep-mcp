@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SyncEngine } from '../../src/protocol/sync.ts';
-import { previewFingerprint } from '../../src/safety/confirm.ts';
 import { Policy, type PolicyOptions } from '../../src/safety/policy.ts';
 import { UserError } from '../../src/services/errors.ts';
 import { KeepService } from '../../src/services/keep.ts';
@@ -288,18 +287,18 @@ describe('a yes counts for the preview it was given for', () => {
     const list = (await svc.create({ kind: 'list', title: 'L', items: [{ text: 'a', checked: true }, { text: 'b', checked: true }, { text: 'c' }] })).notes[0]!;
     const ask = await failure(svc.removeItems(list.id, { checked: true }));
     expect(ask.code).toBe('confirm_required');
-    expect(ask.data?.preview).toMatchObject({ items: ['a', 'b'] });
-    const yes = previewFingerprint(ask.message, ask.data?.preview);
+    expect(ask.data?.preview).toMatchObject({ remove: ['a', 'b'] });
+    const yes = String(ask.data?.fingerprint);
 
     // Meanwhile "c" is checked on the phone: the same call would now remove three items.
     const c = svc.resolve(list.id).items.find((i) => i.text === 'c')!;
     fake.external(c.id, { checked: true });
     const again = await failure(svc.removeItems(list.id, { checked: true }, { confirmed: yes }));
     expect(again.code).toBe('confirm_required');
-    expect(again.data?.preview).toMatchObject({ items: ['a', 'b', 'c'] });
+    expect(again.data?.preview).toMatchObject({ remove: ['a', 'b', 'c'] });
     expect(svc.resolve(list.id).items).toHaveLength(3);
 
-    const done = await svc.removeItems(list.id, { checked: true }, { confirmed: previewFingerprint(again.message, again.data?.preview) });
+    const done = await svc.removeItems(list.id, { checked: true }, { confirmed: String(again.data?.fingerprint) });
     expect(done.notes[0]!.items).toEqual([]);
   });
 

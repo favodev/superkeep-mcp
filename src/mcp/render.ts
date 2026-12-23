@@ -6,6 +6,12 @@ import type { KeepService } from '../services/keep.ts';
 
 const EXCERPT_CHARS = 160;
 export const NOTE_TEXT_CAP = 12_000;
+/** Characters of checklist items (as JSON) one note may take: about 400 short items. */
+export const NOTE_ITEMS_CAP = 40_000;
+/** Text read from one image. keep_get_attachment has all of it. */
+const OCR_CAP = 4_000;
+/** After a change, a list longer than this shows only the items that changed. */
+const SHORT_LIST = 40;
 
 function excerpt(v: NoteView): string {
   if (v.kind === 'list') {
@@ -64,7 +70,54 @@ export function textWindow(text: string, from: number, cap: number): { text: str
   return { text: text.slice(start, end), from: start, next: end < text.length ? end : undefined };
 }
 
-export function detailed(v: NoteView, svc: KeepService, opts: { textCap?: number; textFrom?: number | undefined; include?: ReadonlySet<NotePart> | undefined } = {}) {
+const item = (i: NoteView['items'][number]) => ({ id: i.id, text: i.text, checked: i.checked, ...(i.indent ? { indent: 1 } : {}) });
+
+/** The items that fit, starting at `from`, at least one. `next` is the first one left out. */
+export function itemWindow(v: NoteView, from: number, cap: number) {
+  const start = Math.min(Math.max(0, from), v.items.length);
+  const items: ReturnType<typeof item>[] = [];
+  let size = 0;
+  for (const i of v.items.slice(start)) {
+    const one = item(i);
+    size += JSON.stringify(one).length + 1;
+    if (items.length && size > cap) break;
+    items.push(one);
+  }
+  const next = start + items.length;
+  return { items, from: start, next: next < v.items.length ? next : undefined };
+}
+
+/** The items of a list: all of them, a part (a long list comes in parts, like a long text), or only the ones a change wrote. */
+function itemsPart(v: NoteView, opts: DetailOptions) {
+  if (opts.written && v.items.length > SHORT_LIST) {
+    const changed = v.items.filter((i) => opts.written!.has(i.id));
+    const shown = itemWindow({ ...v, items: changed }, 0, NOTE_ITEMS_CAP / 4).items;
+    if (!changed.length) return { items: [], itemsTotal: v.items.length, itemsShown: 'none of them changed; keep_get has the whole list' };
+    const which = shown.length < changed.length ? `the first ${shown.length} of the ${changed.length} that changed` : 'only the ones that changed';
+    return { items: shown, itemsTotal: v.items.length, itemsShown: `${which}; keep_get has the whole list` };
+  }
+  const shown = itemWindow(v, opts.itemsFrom ?? 0, opts.itemsCap ?? NOTE_ITEMS_CAP);
+  return {
+    items: shown.items,
+    ...(shown.from > 0 ? { itemsFrom: shown.from } : {}),
+    ...(shown.next !== undefined ? { itemsTruncated: true, itemsTotal: v.items.length, itemsNext: shown.next } : {}),
+  };
+}
+
+/** The result shows the note's text or items to the end, so the model has read them. */
+export const isWhole = (shown: object): boolean => ('text' in shown || 'items' in shown) && !['textTruncated', 'itemsTruncated', 'itemsShown'].some((cut) => cut in shown);
+
+export interface DetailOptions {
+  textCap?: number;
+  textFrom?: number | undefined;
+  itemsCap?: number;
+  itemsFrom?: number | undefined;
+  include?: ReadonlySet<NotePart> | undefined;
+  /** After a change: the ids it wrote. */
+  written?: ReadonlySet<string> | undefined;
+}
+
+export function detailed(v: NoteView, svc: KeepService, opts: DetailOptions = {}) {
   const cap = opts.textCap ?? NOTE_TEXT_CAP;
   const shown = textWindow(v.text, opts.textFrom ?? 0, cap);
   const want = (part: NotePart) => !opts.include || opts.include.has(part);
@@ -77,7 +130,7 @@ export function detailed(v: NoteView, svc: KeepService, opts: { textCap?: number
     // A long text comes in parts: textNext is the text_from of the next keep_get.
     ...(v.kind === 'note' && want('text') && shown.from > 0 ? { textFrom: shown.from } : {}),
     ...(v.kind === 'note' && want('text') && shown.next !== undefined ? { textTruncated: true, textLength: v.text.length, textNext: shown.next } : {}),
-    ...(v.kind === 'list' && want('items') ? { items: v.items.map((i) => ({ id: i.id, text: i.text, checked: i.checked, ...(i.indent ? { indent: 1 } : {}) })) } : {}),
+    ...(v.kind === 'list' && want('items') ? itemsPart(v, opts) : {}),
     labels: v.labels,
     color: v.color.toLowerCase(),
     pinned: v.pinned,
@@ -92,7 +145,7 @@ export function detailed(v: NoteView, svc: KeepService, opts: { textCap?: number
             id: a.id,
             type: a.type,
             ...(a.mimeType ? { mimeType: a.mimeType } : {}),
-            ...(a.ocrText && want('ocr') ? { ocrText: a.ocrText } : {}),
+            ...(a.ocrText && want('ocr') ? { ocrText: a.ocrText.slice(0, OCR_CAP), ...(a.ocrText.length > OCR_CAP ? { ocrTruncated: true } : {}) } : {}),
             ...(a.width ? { width: a.width, height: a.height } : {}),
             ...(a.durationMs ? { durationSeconds: Math.round(a.durationMs / 100) / 10 } : {}),
           })),

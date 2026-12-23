@@ -121,7 +121,8 @@ export async function login(opts: LoginOptions = {}): Promise<number> {
     const rt = await openAccount(email, defaultPolicy(), store);
     if (!rt) throw new Error('the keychain did not return the credential just saved');
     log('Reading your notes for the first time…');
-    await rt.svc.refresh(true);
+    const access = await rt.svc.checkAccess();
+    if (!access.ok) throw new Error(access.message);
     await rt.svc.flush();
     const t = rt.svc.overview().totals;
     log(`Ready: ${t.notes} notes, ${t.lists} lists, ${t.archived} archived, ${rt.svc.labels().length} labels.`);

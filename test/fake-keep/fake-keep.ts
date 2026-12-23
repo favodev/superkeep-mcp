@@ -2,7 +2,9 @@
 // versions and paging, last write wins (no conflict detection), tombstones,
 // labels as a full list (key omitted when empty), serverIds, writeResults per
 // note, the checked parent/child rule, and share requests that change who is
-// on a note. FakeMedia adds uploads, downloads and version history.
+// on a note. Like the real one (see test/fixtures/recorded) it leaves empty
+// fields out of its answers and adds the server id of the parent to nested
+// items. FakeMedia adds uploads, downloads and version history.
 import type { ChangesRequest, RevisionPage } from '../../src/protocol/api.ts';
 import type { ChangesResponse, RawBlob, RawLabel, RawNode } from '../../src/protocol/raw.ts';
 import type { MediaClient } from '../../src/services/keep.ts';
@@ -80,7 +82,7 @@ export class FakeKeep implements ChangesClient {
     const response: ChangesResponse = {
       kind: 'notes#downSync',
       toVersion: `v${toV}`,
-      nodes: page.map((s) => structuredClone(s.node)),
+      nodes: page.map((s) => this.#answer(s.node)),
       truncated,
       forceFullResync: false,
       ...(writeResults.length ? { writeResults } : {}),
@@ -91,10 +93,29 @@ export class FakeKeep implements ChangesClient {
     return response;
   }
 
+  /** A node as Keep sends it: no empty title, text, labels or parent, and of the body of a text note only the text. */
+  #answer(stored: RawNode): RawNode {
+    const node = structuredClone(stored);
+    if (!node.title) delete node.title;
+    if (!node.text) delete node.text;
+    if (node.type === 'LIST_ITEM' && this.get(node.parentId ?? '')?.type === 'NOTE') {
+      delete node.checked;
+      delete node.sortValue;
+    }
+    if (!node.labelIds?.length) delete node.labelIds;
+    delete node.superListItemServerId;
+    const parent = node.superListItemId ? this.get(node.superListItemId) : undefined;
+    if (parent?.serverId) node.superListItemServerId = parent.serverId;
+    if (!node.superListItemId) delete node.superListItemId;
+    return node;
+  }
+
   #write(n: RawNode) {
     const v = ++this.version;
     const existing = this.store.get(n.id);
     const node = structuredClone(n);
+    // Sent with the server id of another parent, the server id wins: a client must not send an old one along.
+    if (node.superListItemServerId) node.superListItemId = [...this.store.values()].find((s) => s.node.serverId === node.superListItemServerId)?.node.id ?? null;
     node.serverId = existing?.node.serverId ?? `srv-${n.id}`;
     if (node.parentId && node.parentId !== 'root') node.parentServerId = this.store.get(node.parentId)?.node.serverId ?? null;
     if (node.labelIds) node.labelIds = node.labelIds.map((l) => ({ labelId: l.labelId }));

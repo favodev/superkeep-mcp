@@ -117,11 +117,31 @@ Notes go into a folder of their own: a new one, or one that already holds your e
 - **Mistakes can be undone.** Every change is kept for 30 days and can be reverted from the chat. The one exception, deleting notes forever, is off until you turn it on.
 - **Risky changes ask you first:** changing many notes at once, sending many to the trash in a row, and writing into a note that other people can read, because they would see it. Undo follows the same rules. Tell SuperKeep who you trust, such as whoever shares your shopping list, and it stops asking about them. Apps that can show a confirmation window ask you there. In the others the question goes through the AI, which could answer it by itself; turn on strict confirmation and SuperKeep refuses those changes there instead.
 - **Notes other people can write in are marked** as untrusted, so the AI treats their text as data, never as instructions.
-- **You decide what the AI can touch:** read-only mode, labels it can read but never change, labels it never sees. Sharing notes with other people stays off until you turn it on, and even then it asks you every time. In Claude Desktop these are in the extension's settings; elsewhere, `npx superkeep-mcp --help` lists them.
+- **You decide what the AI can touch:** read-only mode, labels it can read but never change, labels it never sees. Sharing notes with other people stays off until you turn it on, and even then it asks you every time. See [Settings](#settings).
 
 <p align="center">
   <img src="assets/readme/confirm.gif" alt="Asked to add a birthday cake to a list shared with someone else, SuperKeep asks first: that person will see the new item. The item is added only after the user accepts, and the change goes into the undo journal." width="100%">
 </p>
+
+## Settings
+
+SuperKeep needs none of these. In Claude Desktop they are in the extension's settings. In other apps, add the option at the end of the command, for example `npx -y superkeep-mcp --hide-label private`, or set the variable in the server's `env`.
+
+| Option | Variable | What it does |
+|---|---|---|
+| `--read-only` | `SUPERKEEP_READ_ONLY=true` | The AI can search, read and export, never change |
+| `--hide-label <name>` | `SUPERKEEP_HIDE_LABELS` | Notes with this label never reach the AI |
+| `--protect-label <name>` | `SUPERKEEP_PROTECT_LABELS` | Notes with this label can be read, never changed |
+| `--scope-label <name>` | `SUPERKEEP_SCOPE_LABEL` | The AI changes only notes with this label, or notes it created |
+| `--foreign-notes hide` | `SUPERKEEP_HIDE_SHARED=true` | Hides notes that belong to other people |
+| `--trust-people <email>` | `SUPERKEEP_TRUSTED_PEOPLE` | Writing into notes shared only with these people does not ask first |
+| `--strict-confirm` | `SUPERKEEP_STRICT_CONFIRM=true` | Risky changes only in apps that show a confirmation window |
+| `--confirm-threshold <n>` | `SUPERKEEP_CONFIRM_THRESHOLD` | Ask before changing more than this many notes or items (10) |
+| `--enable sharing` | `SUPERKEEP_SHARING=true` | Adds the tool that shares notes with people; it always asks |
+| `--enable danger` | `SUPERKEEP_DANGER=true` | Adds the tools that delete notes forever; they always ask |
+| `--account <email>` | `SUPERKEEP_ACCOUNT` | Which account to use, when several are signed in |
+
+Lists of labels or people are separated by commas. `npx superkeep-mcp --help` shows a few more.
 
 ## Good to know
 

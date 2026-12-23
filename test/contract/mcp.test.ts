@@ -177,8 +177,7 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
         return (err as Error).message;
       }
     };
-    // A model once sent the value JSON-encoded a second time.
-    expect(await message('keep_add_items', { note: list.data.notes[0].id, items: ['pan'], position: '"bottom"' })).toContain('{"after": item}');
+    expect(await message('keep_add_items', { note: list.data.notes[0].id, items: ['pan'], position: 'end' })).toContain('{"after": item}');
     expect(await message('keep_update', { notes: ['Compras'], text: { mode: 'add', value: 'x' } })).toContain('"mode": "edit"');
   });
 
@@ -217,7 +216,7 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
     const pending = await call('keep_remove_items', { note, checked: true });
     expect(pending.isError).toBe(false);
     expect(pending.data.status).toBe('confirmation_required');
-    expect(pending.data.preview.items).toEqual(['a', 'b']);
+    expect(pending.data.preview.remove).toEqual(['a', 'b']);
     const token = pending.data.confirm_token;
 
     const other = await call('keep_remove_items', { note, items: ['c', 'a'], confirm_token: token });
@@ -228,6 +227,81 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
     expect(done.data.notes[0].items.map((i: any) => i.text)).toEqual(['c']);
     const reused = await call('keep_remove_items', { note, checked: true, confirm_token: again.data.confirm_token });
     expect(reused.isError).toBe(true);
+  });
+
+  it('refuses an argument that does not exist instead of dropping it', async () => {
+    const { call, fake } = await connect({ era });
+    const wrong = await call('keep_create', { title: 'x', content: 'the whole note' });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain('content');
+    expect(fake.topLevel()).toEqual([]);
+    const list = await call('keep_create', { title: 'L', items: ['a', 'b'] });
+    const nested = await call('keep_update_items', { note: list.data.notes[0].id, changes: [{ item: 'a', position: 'bottom' }] });
+    expect(nested.isError).toBe(true);
+    expect(nested.text).toContain('position');
+  });
+
+  it('takes a position sent as JSON inside a string, as models often do', async () => {
+    const { call } = await connect({ era });
+    const { data } = await call('keep_create', { title: 'L', items: ['a', 'b'] });
+    const note = data.notes[0].id;
+    expect((await call('keep_add_items', { note, items: ['c'], position: '"top"' })).isError).toBe(false);
+    const r = await call('keep_add_items', { note, items: ['d'], position: '{"after": "a"}' });
+    expect(r.data.notes[0].items.map((i: any) => i.text)).toEqual(['c', 'a', 'd', 'b']);
+    const wrong = await call('keep_add_items', { note, items: ['e'], position: 'middle' });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain('use top, bottom,');
+  });
+
+  it('gives a long checklist in parts, and after a change only the items that changed', async () => {
+    const { call } = await connect({ era });
+    const items = Array.from({ length: 500 }, (_, k) => `item number ${k} ${'x'.repeat(60)}`);
+    const made = await call('keep_create', { title: 'Larga', items });
+    expect(made.text.length).toBeLessThan(25_000);
+    const id = made.data.notes[0].id;
+    expect(made.data.notes[0].itemsShown).toMatch(/^the first \d+ of the 500 that changed/);
+    const seen: string[] = [];
+    let from: number | undefined;
+    let calls = 0;
+    do {
+      const r = await call('keep_get', { notes: [id], ...(from === undefined ? {} : { items_from: from }) });
+      expect(r.text.length).toBeLessThan(60_000);
+      const n = r.data.notes[0];
+      seen.push(...n.items.map((i: any) => i.text));
+      if (n.itemsTruncated) expect(n.itemsTotal).toBe(500);
+      from = n.itemsNext;
+      calls++;
+    } while (from !== undefined);
+    expect(seen).toEqual(items);
+    expect(calls).toBeGreaterThan(1);
+    const one = await call('keep_update_items', { note: id, changes: [{ item: items[7], checked: true }] });
+    expect(one.data.notes[0]).toMatchObject({ items: [{ text: items[7], checked: true }], itemsTotal: 500 });
+    expect(one.text.length).toBeLessThan(2_000);
+  });
+
+  it('follows the limits in the settings, and says them in the tool descriptions', async () => {
+    const { call, client } = await connect({ era, policy: { maxBatch: 60, confirm: { notes: 55, itemsRemoved: 3, itemsChecked: 25 } } });
+    const tools = (await client.listTools()).tools;
+    expect(tools.find((t) => t.name === 'keep_update')!.description).toContain('up to 60; more than 55 asks');
+    expect(tools.find((t) => t.name === 'keep_remove_items')!.description).toContain('More than 3 items asks');
+    const ids: string[] = [];
+    for (let i = 0; i < 52; i++) ids.push((await call('keep_create', { title: `n${i}` })).data.notes[0].id);
+    expect((await call('keep_update', { notes: ids, pinned: true })).data.status).toBe('done');
+  });
+
+  it('says so when a label or part of a query is not there', async () => {
+    const { call } = await connect({ era, policy: { hideLabels: ['Privdo'] } });
+    await call('keep_create', { title: 'wifi casa', text: '1234', labels: ['Casa'], create_missing_labels: true });
+    expect((await call('keep_search', { labels: ['Csa'] })).text).toMatch(/^not_found: There is no label "Csa"[\s\S]*"Casa"/);
+    const some = await call('keep_search', { query: 'wifi playa' });
+    expect(some.data).toMatchObject({ total: 1, note: expect.stringContaining('No note has every word') });
+    expect((await call('keep_search', { query: 'wifi' })).data.note).toBeUndefined();
+    expect((await call('keep_search', { query: 'plumber' })).data).toMatchObject({ total: 0, note: expect.stringMatching(/^No note has any word of the query\. .*another language/) });
+    // It is there, only not among the pinned ones.
+    expect((await call('keep_search', { query: 'wifi', pinned: true })).data).toMatchObject({ total: 0, note: expect.stringMatching(/^1 note has every word of the query, but the filters/) });
+    expect((await call('keep_overview')).data.settings_warning).toContain('"Privdo"');
+    // A label that does hide notes is not "missing": the search says why it finds nothing.
+    expect((await call('keep_search', { labels: ['Privdo'] })).text).toMatch(/^protected: .*hidden from the assistant/);
   });
 
   it('asks the user through elicitation when the client supports it', async () => {
@@ -288,7 +362,7 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
     }
     expect(read).toBe(text);
     expect(part.textTruncated).toBeUndefined();
-    expect((await call('keep_get', { notes: [id, 'Otra'], text_from: 10 })).text).toMatch(/^invalid: text_from continues one note/);
+    expect((await call('keep_get', { notes: [id, 'Otra'], text_from: 10 })).text).toMatch(/^invalid: text_from and items_from continue one note/);
     expect((await replace()).data.status).toBe('done');
   });
 
@@ -297,14 +371,14 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
     const { data } = await call('keep_create', { title: 'L', items: [{ text: 'a', checked: true }, { text: 'b', checked: true }, 'c'] });
     const note = data.notes[0].id;
     const pending = await call('keep_remove_items', { note, checked: true });
-    expect(pending.data.preview.items).toEqual(['a', 'b']);
+    expect(pending.data.preview.remove).toEqual(['a', 'b']);
 
     // While the user reads the preview, "c" is checked on the phone.
     fake.external(svc.resolve(note).items.find((i) => i.text === 'c')!.id, { checked: true });
     const moved = await call('keep_remove_items', { note, checked: true, confirm_token: pending.data.confirm_token });
     expect(moved.data.status).toBe('confirmation_required');
     expect(moved.data.summary).toContain('The notes changed after the last preview');
-    expect(moved.data.preview.items).toEqual(['a', 'b', 'c']);
+    expect(moved.data.preview.remove).toEqual(['a', 'b', 'c']);
     expect((await call('keep_get', { notes: [note] })).data.notes[0].items).toHaveLength(3);
 
     const done = await call('keep_remove_items', { note, checked: true, confirm_token: moved.data.confirm_token });
@@ -446,6 +520,46 @@ describe.each(['legacy', 'modern'] as const)('MCP surface (%s era)', (era) => {
 });
 
 describe('images, versions, export and sharing over MCP', () => {
+  it('names no note that is hidden, or was when it left Keep, in the history or an undo', async () => {
+    const { call, fake } = await connect({ policy: { hideLabels: ['Private'] } });
+    fake.labels.push({ mainId: 'l-private', name: 'Private', timestamps: {} });
+    fake.labelsV = ++fake.version;
+    const id = (await call('keep_create', { title: 'Lawyer', items: ['call Smith', 'b'] })).data.notes[0].id;
+    await call('keep_remove_items', { note: id, items: ['call Smith'] });
+    expect((await call('keep_history')).data.entries[0].summary).toContain('Lawyer');
+    fake.external(id, { labelIds: [{ labelId: 'l-private' }] });
+    const hidden = await call('keep_history');
+    expect(hidden.data.entries[0]).toMatchObject({ summary: 'A change to a note that is hidden from the assistant', notes: [] });
+    fake.seed({ id, timestamps: { deleted: new Date().toISOString() } });
+    const said = [hidden, await call('keep_history'), await call('keep_undo'), await call('keep_undo')].map((r) => r.text).join();
+    expect(said).toContain('no longer in Keep');
+    expect(said).not.toMatch(/Lawyer|Smith/);
+  });
+
+  it('takes items as keep_get gives them', async () => {
+    const { call } = await connect();
+    const first = await call('keep_create', { title: 'L', items: ['a', { text: 'b', indent: true, checked: true }] });
+    const items = first.data.notes[0].items;
+    expect(items[1]).toMatchObject({ indent: 1 });
+    const copy = await call('keep_create', { title: 'Copy', items });
+    expect(copy.data.notes[0].items).toMatchObject([{ text: 'a', checked: false }, { text: 'b', checked: true, indent: 1 }]);
+    expect(copy.data.notes[0].items[0].id).not.toBe(items[0].id);
+  });
+
+  it('undoes several changes past one that was changed again since, and shows the items it wrote', async () => {
+    const { call, fake } = await connect({ policy: { toolsets: ['core', 'write', 'lists', 'history', 'danger'] }, elicit: 'accept' });
+    const id = (await call('keep_create', { title: 'L', items: Array.from({ length: 50 }, (_, k) => `i${k}`) })).data.notes[0].id;
+    await call('keep_update_items', { note: id, changes: [{ item: 'i3', checked: true }] });
+    const gone = (await call('keep_create', { title: 'Gone', text: 'x' })).data.notes[0].id;
+    await call('keep_delete_permanently', { notes: [gone] });
+    await call('keep_update', { notes: [id], color: 'red' });
+    fake.external(id, { color: 'BLUE' });
+    const r = await call('keep_undo', { count: 3 });
+    expect(r.data.summary).toBe('Nothing left to undo of: Updated "L": color red; Undid: Created note "Gone" (it was already as before); Undid: Updated 1 item in "L"');
+    expect(r.data.notes[0]).toMatchObject({ items: [{ text: 'i3', checked: false }], itemsTotal: 50 });
+    expect(r.data.warnings.join()).toContain('deleted notes forever, which cannot be undone');
+  });
+
   it('attaches an image file by its full path, and explains a wrong path', async () => {
     const { call, media } = await connect();
     const { data } = await call('keep_create', { title: 'Pizarra', text: 'reunión' });

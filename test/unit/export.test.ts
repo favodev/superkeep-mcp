@@ -182,6 +182,16 @@ describe('exportNotes', () => {
     expect(data.raw.children.filter((c: { type: string }) => c.type === 'LIST_ITEM')).toHaveLength(2);
   });
 
+  it('names attachments in JSON by their path inside the folder, so it can be moved', async () => {
+    const { svc } = await setup();
+    const note = (await svc.create({ kind: 'note', title: 'Foto', text: 'x', archived: true })).notes[0]!;
+    await svc.attachImage(note.id, { bytes: makePng(), mimetype: 'image/png', width: 64, height: 48 });
+    await exportNotes(svc.exportSource(), options({ format: 'json' }));
+    const data = JSON.parse(await readFile(join(out, 'Archive', 'Foto.json'), 'utf8'));
+    expect(data.note.attachments[0].file).toMatch(/^attachments\/Foto \S+\.png$/);
+    expect(await files(out)).toContain(data.note.attachments[0].file);
+  });
+
   it('keeps the old copy of every changed file in a backup', async () => {
     const { svc } = await setup();
     const note = (await svc.create({ kind: 'note', title: 'Diario', text: 'lunes' })).notes[0]!;

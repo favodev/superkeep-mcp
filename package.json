@@ -1,6 +1,6 @@
 {
   "name": "superkeep-mcp",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Google Keep MCP server: search, write, organize and undo your Keep notes from Claude, Codex, Cursor, VS Code or any MCP app. Not affiliated with Google.",
   "mcpName": "io.github.favodev/superkeep-mcp",
   "license": "MIT",

@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, posix, resolve } from 'node:path';
 import { scrubSecrets } from '../auth/secrets.ts';
 import type { NoteView } from '../protocol/model.ts';
 import type { RawNode } from '../protocol/raw.ts';
@@ -171,7 +171,7 @@ function section(v: NoteView): string {
   return '';
 }
 
-/** Renders one note; attachment links point at the files given. */
+/** Renders one note. Its own file and its attachments are paths inside the folder, so the folder can be moved. */
 function render(v: NoteView, format: ExportFormat, files: Map<string, string>, noteFile: string, raw: ExportSource['raw']): string {
   if (format === 'json') {
     const r = raw(v.id);
@@ -181,7 +181,7 @@ function render(v: NoteView, format: ExportFormat, files: Map<string, string>, n
   const embeds = v.attachments
     .filter((a) => files.has(a.id))
     .map((a) => {
-      const target = relative(dirname(noteFile), files.get(a.id)!).split(sep).join('/');
+      const target = posix.relative(posix.dirname(noteFile), files.get(a.id)!);
       if (format === 'obsidian') return `![[${target}]]`;
       return a.type === 'audio' ? `[${a.type}](<${target}>)` : `![${a.type}](<${target}>)`;
     });
@@ -236,7 +236,7 @@ export async function exportNotes(source: ExportSource, opts: ExportOptions): Pr
       for (const [k, a] of v.attachments.entries()) {
         const known = old?.attachments[a.id];
         if (known && (await exists(join(folder, known)))) {
-          files.set(a.id, join(folder, known));
+          files.set(a.id, known);
           kept[a.id] = known;
           continue;
         }
@@ -249,7 +249,7 @@ export async function exportNotes(source: ExportSource, opts: ExportOptions): Pr
           const type = got.contentType.split(';')[0]!.trim();
           const name = `attachments/${base}${v.attachments.length > 1 ? ` ${k + 1}` : ''} ${a.id.slice(-6)}.${EXT[type] ?? (a.type === 'audio' ? 'audio' : 'bin')}`;
           await writeAtomic(join(folder, name), got.bytes);
-          files.set(a.id, join(folder, name));
+          files.set(a.id, name);
           kept[a.id] = name;
           result.attachments.downloaded++;
         } catch (err) {
@@ -259,7 +259,7 @@ export async function exportNotes(source: ExportSource, opts: ExportOptions): Pr
       }
     }
 
-    const content = render(v, opts.format, files, join(folder, file), source.raw);
+    const content = render(v, opts.format, files, file, source.raw);
     const hash = sha(content);
     if (old && old.file === file && old.hash === hash && (await exists(join(folder, file)))) {
       result.notes.unchanged++;

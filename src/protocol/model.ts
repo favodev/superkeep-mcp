@@ -92,10 +92,15 @@ export function childIndex(nodes: Iterable<RawNode>): Map<string, RawNode[]> {
   return index;
 }
 
+/** The id of the item this one is indented under, when that item is in the list (`ids`). */
+export function nestedUnder(item: RawNode, ids: ReadonlySet<string>): string | undefined {
+  return item.superListItemId && ids.has(item.superListItemId) ? item.superListItemId : undefined;
+}
+
 /** List items in display order: top-level items by sortValue, each followed by its children. */
 export function orderItems(items: RawNode[]): RawNode[] {
   const ids = new Set(items.map((i) => i.id));
-  const isChild = (i: RawNode) => !!i.superListItemId && ids.has(i.superListItemId);
+  const isChild = (i: RawNode) => !!nestedUnder(i, ids);
   const roots = items.filter((i) => !isChild(i)).sort(bySortValueDesc);
   const kids = new Map<string, RawNode[]>();
   for (const i of items) {
@@ -108,6 +113,11 @@ export function orderItems(items: RawNode[]): RawNode[] {
   for (const root of roots) {
     out.push(root);
     for (const child of (kids.get(root.id) ?? []).sort(bySortValueDesc)) out.push(child);
+  }
+  if (out.length < items.length) {
+    // Nested two levels, which Keep does not show: never leave an item of the user out of sight.
+    const shown = new Set(out);
+    out.push(...items.filter((i) => !shown.has(i)).sort(bySortValueDesc));
   }
   return out;
 }

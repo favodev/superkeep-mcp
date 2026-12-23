@@ -8,7 +8,9 @@
 //     missing when the account has no labels);
 //   - nodes are replaced whole (write responses carry every field too);
 //   - writes are serialized; the server has no conflict detection, so callers
-//     must build writes from the newest state (see services/).
+//     must build writes from the newest state (see services/);
+//   - what a sync changed is reported once, also when it took two tries: a page
+//     merged before a later one failed is in the delta of the next sync.
 import type { ChangesRequest } from './api.ts';
 import type { ChangesResponse, RawLabel, RawNode, RawUserInfo, WriteResult } from './raw.ts';
 import { isSet } from './time.ts';
@@ -98,6 +100,8 @@ export class SyncEngine {
   readonly #api: ChangesClient;
   readonly #now: () => number;
   readonly #maxPages: number;
+  /** What is merged into the state and not reported to the caller yet, because the sync did not finish. */
+  #unreported: SyncDelta | undefined;
   #lock: Promise<unknown> = Promise.resolve();
 
   constructor(api: ChangesClient, state: SyncState = emptyState(), opts: { now?: () => number; maxPages?: number } = {}) {
@@ -124,7 +128,8 @@ export class SyncEngine {
   async #sync(forceFull: boolean, restarted = false): Promise<SyncDelta> {
     const full = forceFull || !this.state.toVersion;
     const target = full ? emptyState() : this.state;
-    const delta = newDelta(full);
+    // An incremental sync merges page by page into the live state.
+    const delta = full ? newDelta(true) : (this.#unreported ??= newDelta(false));
     let version = full ? undefined : this.state.toVersion;
     let stalled = 0;
     for (let page = 0; page < this.#maxPages; page++) {
@@ -150,6 +155,7 @@ export class SyncEngine {
           delta.labelsChanged ||= this.state.labels.size !== target.labels.size;
           this.state = target;
         }
+        this.#unreported = undefined;
         return delta;
       }
     }
@@ -162,20 +168,16 @@ export class SyncEngine {
    * whole operation should run inside exclusive() together with that build.
    */
   async writeUnlocked(nodes: RawNode[], labels?: RawLabel[]): Promise<WriteOutcome> {
-    const delta = newDelta(false);
     const response = await this.#api.changes({ targetVersion: this.state.toVersion, nodes, labels });
     if (response.forceFullResync) {
       // The write was not applied against a known version: resync and let the caller retry.
-      await this.#sync(true, true);
+      this.#unreported = await this.#sync(true, true);
       throw new Error('Keep asked for a full resync; the change was not saved. Try again.');
     }
+    let delta = (this.#unreported ??= newDelta(false));
     applyResponse(this.state, response, delta);
-    if (response.truncated) {
-      const more = await this.#sync(false);
-      for (const id of more.changed) delta.changed.add(id);
-      for (const id of more.removed) delta.removed.add(id);
-      delta.labelsChanged ||= more.labelsChanged;
-    }
+    if (response.truncated) delta = await this.#sync(false);
+    this.#unreported = undefined;
     this.state.lastSyncAt = this.#now();
     const results = response.writeResults ?? [];
     return { response, results, failed: results.filter((r) => r.status !== 'SUCCESS'), delta };

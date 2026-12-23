@@ -17,8 +17,9 @@
 // such a token, looked up on the server: a forged or replayed state is rejected.
 import { CLIENT_CAPABILITIES_META_KEY, inputRequired, inputResponse, type CallToolResult, type InputRequiredResult, type McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { argsHash, previewFingerprint, type Confirmed, type ConfirmationTokens } from '../safety/confirm.ts';
+import { argsHash, type Confirmed, type ConfirmationTokens } from '../safety/confirm.ts';
 import { UserError } from '../services/errors.ts';
+import { previewData, previewText } from './preview.ts';
 
 export type Era = 'legacy' | 'modern';
 
@@ -46,10 +47,6 @@ function clientCanElicit(deps: ConfirmDeps, ctx: ServerContext): boolean {
   }
   // 2025 era: capabilities come from initialize.
   return !!deps.server.server.getClientCapabilities()?.elicitation;
-}
-
-function previewText(message: string, preview: unknown): string {
-  return `${message}\n\n${JSON.stringify(preview, null, 1).slice(0, 2000)}`;
 }
 
 /**
@@ -92,7 +89,9 @@ export async function confirmable<T>(
       ask = err;
     }
     const preview = ask.data?.preview ?? {};
-    const fingerprint = previewFingerprint(ask.message, preview);
+    // Of the whole change, also when what is shown of it is cut.
+    const fingerprint = String(ask.data?.fingerprint);
+    const shown = previewData(preview);
     // Confirmed, but for a preview that is no longer true: say so and ask again.
     const message = typeof confirmed === 'string' ? `${ask.message} The notes changed after the last preview, so nothing was done yet.` : ask.message;
 
@@ -125,7 +124,7 @@ export async function confirmable<T>(
       throw new UserError(
         'unsupported',
         `${ask.message} This needs the user's confirmation, and this app cannot show SuperKeep's confirmation window, so nothing was changed. The user can make the change in Google Keep, or allow confirmations through the chat by turning off strict confirmation (SUPERKEEP_STRICT_CONFIRM).`,
-        { preview },
+        { preview: shown },
       );
 
     const confirmToken = deps.tokens.issue(hash, fingerprint);
@@ -134,10 +133,10 @@ export async function confirmable<T>(
         content: [
           {
             type: 'text',
-            text: `${message}\nNothing has changed yet. Show this preview to the user. Only if they agree, call ${tool} again with the same arguments plus confirm_token: "${confirmToken}" (valid 10 minutes, once).\n${JSON.stringify(preview)}`,
+            text: `${message}\nNothing has changed yet. Show this preview to the user. Only if they agree, call ${tool} again with the same arguments plus confirm_token: "${confirmToken}" (valid 10 minutes, once).\n${JSON.stringify(shown)}`,
           },
         ],
-        structuredContent: { status: 'confirmation_required', summary: message, preview, confirm_token: confirmToken },
+        structuredContent: { status: 'confirmation_required', summary: message, preview: shown, confirm_token: confirmToken },
       },
     };
   }

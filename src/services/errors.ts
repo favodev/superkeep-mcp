@@ -39,11 +39,13 @@ export function needsSignIn(err: unknown): boolean {
 /**
  * Stops a change that needs the user's yes, with the question to ask them.
  * `true` goes ahead whatever it turns out to be (the user's own terminal). A
- * fingerprint goes ahead only for the very preview it was given for: if what
- * would change is different now, the question is asked again.
+ * fingerprint goes ahead only for the very change it was given for: if what
+ * would change is different now, the question is asked again. `covers` is what
+ * the change depends on and the preview shows cut or not at all.
  */
-export function requireConfirm(confirmed: Confirmed, message: string, preview: Record<string, unknown>): void {
+export function requireConfirm(confirmed: Confirmed, message: string, preview: Record<string, unknown>, covers?: unknown): void {
   if (confirmed === true) return;
-  if (typeof confirmed === 'string' && confirmed === previewFingerprint(message, preview)) return;
-  throw new UserError('confirm_required', message, { preview });
+  const fingerprint = previewFingerprint(message, preview, covers);
+  if (confirmed === fingerprint) return;
+  throw new UserError('confirm_required', message, { preview, fingerprint });
 }

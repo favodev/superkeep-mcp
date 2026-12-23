@@ -100,6 +100,50 @@ describe('writes under network failures', () => {
     expect(fake.topLevel()).toHaveLength(1);
   });
 
+  it('knows its own change in the way Keep answers it, without the fields that are empty', async () => {
+    const { fake, svc } = await setup();
+    onWrite(fake, 'lose');
+    const note = (await svc.create({ kind: 'note', text: 'no title' })).notes[0]!;
+    onWrite(fake, 'lose');
+    expect((await svc.update([note.id], { title: 'T' })).notes[0]!.title).toBe('T');
+    onWrite(fake, 'lose');
+    expect((await svc.update([note.id], { title: '' })).notes[0]!.title).toBe('');
+    onWrite(fake, 'lose');
+    expect((await svc.update([note.id], { kind: 'list' })).notes[0]!.kind).toBe('list');
+    onWrite(fake, 'lose');
+    expect((await svc.update([note.id], { kind: 'note' })).notes[0]!.text).toBe('no title');
+    expect(fake.topLevel()).toHaveLength(1);
+  });
+
+  it('does not take a share that never reached Google for a done one', async () => {
+    const { fake, svc } = await setup();
+    const { notes } = await svc.create({ kind: 'note', title: 'T', text: 'x' });
+    onWrite(fake, 'fail');
+    expect((await failure(svc.share(notes[0]!.id, { add: ['ana@example.com'] }, { confirmed: true })))?.message).toMatch(/safe to try again/);
+    onWrite(fake, 'lose');
+    await svc.share(notes[0]!.id, { add: ['ana@example.com'] }, { confirmed: true });
+    onWrite(fake, 'fail');
+    expect((await failure(svc.share(notes[0]!.id, { remove: ['ana@example.com'] }, { confirmed: true })))?.code).toBe('not_saved');
+    expect(svc.resolve(notes[0]!.id).collaborators.map((c) => c.email)).toContain('ana@example.com');
+    expect((await svc.history()).map((h) => h.tool)).toEqual(['keep_share', 'keep_create']);
+  });
+
+  it('adds a change it could not check at first to the history, once it sees it in Keep', async () => {
+    const { fake, svc } = await setup();
+    onWrite(fake, 'lose', 1);
+    expect((await failure(svc.create({ kind: 'note', title: 'Late', idempotencyKey: 'k' })))?.message).toMatch(/Could not confirm/);
+    expect(await svc.history()).toEqual([]);
+    await svc.create({ kind: 'note', title: 'Late', idempotencyKey: 'k' });
+    expect((await svc.history()).map((h) => h.summary)).toEqual(['Created note "Late"']);
+    await svc.undo();
+    expect(svc.views.get(fake.topLevel()[0]!.id)!.trashed).toBe(true);
+
+    onWrite(fake, 'fail', 1);
+    expect((await failure(svc.create({ kind: 'note', title: 'Never' })))?.message).toMatch(/Could not confirm/);
+    await svc.refresh(true);
+    expect((await svc.history()).some((h) => h.summary.includes('Never'))).toBe(false);
+  });
+
   it('keeps label changes when the answer is lost', async () => {
     const { fake, svc } = await setup();
     onWrite(fake, 'lose');

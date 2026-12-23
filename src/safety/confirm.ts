@@ -13,9 +13,9 @@ import { createHash, randomBytes } from 'node:crypto';
  */
 export type Confirmed = boolean | string | undefined;
 
-/** Fingerprint of what the user was asked to confirm. */
-export function previewFingerprint(message: string, preview: unknown): string {
-  return createHash('sha256').update(JSON.stringify([message, preview ?? null])).digest('hex');
+/** Fingerprint of what the user was asked to confirm, with what the preview leaves out (`covers`). */
+export function previewFingerprint(message: string, preview: unknown, covers?: unknown): string {
+  return createHash('sha256').update(JSON.stringify([message, preview ?? null, covers ?? null])).digest('hex');
 }
 
 const TTL_MS = 10 * 60_000;

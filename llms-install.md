@@ -39,4 +39,4 @@ If something fails, ask the user to run `npx superkeep-mcp doctor` in a terminal
 
 ## Optional settings
 
-Read-only mode, labels the AI may read but never change, labels it never sees, and the other options are environment variables. `npx superkeep-mcp --help` lists them, and so does the README.
+Read-only mode, labels the AI may read but never change, labels it never sees, and the other options are environment variables. The README lists them under Settings, and `npx superkeep-mcp --help` too.

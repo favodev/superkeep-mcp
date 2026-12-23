@@ -4,6 +4,76 @@ All notable changes to SuperKeep are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+A deep review of the whole server: undo, checklists and what the tools answer.
+
+### Changed
+
+- Tools refuse an argument they do not know instead of ignoring it. Before, a note created with `content` instead of `text` came out empty and looked fine.
+- `keep_create` refuses a note with nothing in it, and one with both text and items.
+- Moving a note to the trash, deleting it forever, sharing it and removing items need the id or the exact title or text. A partial match is enough only for changes that hide or lose nothing.
+- Several changes in one `keep_update_items` call apply in order, each on the result of the one before.
+- The AI is told to leave the question about shared notes to SuperKeep, so you are not asked twice.
+- The confirmation window shows the change in plain lines (`+ milk`, `− bread`) instead of JSON, with the text that would be written and the items that would be checked or put back, and says how much it left out.
+- Undo asks first past the same limits as any other change, so undoing a big change cannot trash many notes or remove many items without a yes.
+- Items copied from what `keep_get` returns are accepted when creating a list or adding to one.
+
+### Fixed
+
+**Undo**
+
+- It puts back only what the change touched. Before, undoing a color could also take back what you had written on your phone since.
+- It asks first when the text was edited again after the change, and shows both versions.
+- Several changes can be undone in any order, and items go back next to the ones they had around them, also when the list was reordered or edited on the phone since.
+- Undoing an undo works, also for items that had to be created again.
+- Items moved to another list return to the one they came from. If that list is gone, they stay where they are and it says so.
+- An undo that Google refuses can be tried again instead of being lost, and two undos at the same time no longer take the same change.
+- Items that were nested come back nested, also when the item above them had been removed too.
+- `keep_undo` with `count` says what it undid and what it did not when something stops it halfway.
+
+**Answers and confirmations**
+
+- When the connection drops after a change was sent, SuperKeep checks whether Keep has it before saying it failed, and adds it to the undo history if it does.
+- A change Google refused is no longer listed in the history as done.
+- The history does not name notes the AI may no longer see.
+- Changing the text or items of a note in the trash is refused with an explanation. Before, it could be reported as done.
+- Replacing a whole text asks to read the note again when it changed since the AI read it, and long notes count as read only once every part was.
+
+**Checklists**
+
+- An indented item can be moved out of its group and into another one, and new items can go next to a nested one.
+- Unindenting an item puts it after its former group instead of splitting it.
+- A place sent with extra quotes (`"\"bottom\""`), as some models do, is understood instead of refused.
+- A checklist made from text reads `- [ ]` and `- [x]` lines.
+- Lists whose order came from other apps in an unusual form keep it when items are added or moved.
+
+**Search and reading**
+
+- Searches in Japanese, Chinese, Thai, Lao, Khmer and Burmese find words inside a sentence, and letters that differ only by a sound mark are no longer mixed up.
+- A date without a time is the start of that day on your computer, not in UTC.
+- A label that does not exist is an error with the list of labels, not an empty result, and the search says why it found nothing: no note has the words, or the filters leave those notes out.
+- When no note has every word, short words such as the "to" of "house to-dos" no longer bring up tomatoes.
+- Long checklists come in parts, as long texts already did. After a change to a long list, only the items that changed come back.
+
+**Settings**
+
+- A label that hides its notes is not listed to the AI anymore. It used to appear with 0 notes, as if it were unused.
+- `keep_overview` warns when a label named in the settings does not exist, since a typo there would leave the notes it should hide in sight.
+- `--max-batch` over 50 works, and the tool descriptions say the limits you set.
+
+**Syncing**
+
+- When a sync fails halfway, what it had already received is no longer missing from search until the next restart.
+- `superkeep-mcp doctor` and `login` say so when Google Keep does not answer. They used to report the local copy as a good sync.
+- If the undo history cannot be written, the change is reported as done with a warning, not as failed.
+
+### Documentation
+
+- The README has a [Settings](README.md#settings) section with every option and its variable.
+- Run in a terminal by hand, the server says what it is waiting for.
+- The npm package is a third smaller: it no longer includes source maps.
+
 ## [0.2.3] - 2026-12-08
 
 No change to how SuperKeep works.

@@ -4,19 +4,19 @@ import type { ItemPlacementInput } from '../../services/keep.ts';
 import { colorEnum, confirmToken, defineTool, itemInput, mutationOut, noteRef, position, runChange, toItem, type ToolHost } from './common.ts';
 
 const textChange = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('append'), value: z.string().describe('Added as a new line at the end') }),
-  z.object({ mode: z.literal('prepend'), value: z.string().describe('Added as a new line at the start') }),
-  z.object({
+  z.strictObject({ mode: z.literal('append'), value: z.string().describe('Added as a new line at the end') }),
+  z.strictObject({ mode: z.literal('prepend'), value: z.string().describe('Added as a new line at the start') }),
+  z.strictObject({
     mode: z.literal('edit'),
     find: z.string().min(1).describe('Exact text currently in the note'),
     replace: z.string(),
     all: z.boolean().optional().describe('Replace every occurrence'),
   }),
-  z.object({ mode: z.literal('replace'), value: z.string().describe('The whole new text. Needs keep_get first') }),
+  z.strictObject({ mode: z.literal('replace'), value: z.string().describe('The whole new text. Needs keep_get first') }),
 ], { error: 'text is {"mode": "append" | "prepend" | "replace", "value": string} or {"mode": "edit", "find": string, "replace": string}' });
 
 const labelsChange = z
-  .object({
+  .strictObject({
     add: z.array(z.string()).optional(),
     remove: z.array(z.string()).optional(),
     set: z.array(z.string()).optional().describe('Exactly these labels'),
@@ -25,6 +25,7 @@ const labelsChange = z
 
 export function registerWriteTools(host: ToolHost): void {
   const { svc } = host;
+  const limits = host.policy.opts;
 
   defineTool(
     host,
@@ -37,7 +38,7 @@ export function registerWriteTools(host: ToolHost): void {
       input: z.object({
         kind: z.enum(['note', 'list']).optional().describe('Default: "list" when items are given, else "note"'),
         title: z.string().optional(),
-        text: z.string().optional().describe('Body of a text note'),
+        text: z.string().optional().describe('Body of a text note. With kind "list" and no items, one item per line'),
         items: z.array(itemInput).max(500).optional().describe('Checklist items, in order'),
         labels: z.array(z.string()).optional(),
         create_missing_labels: z.boolean().optional(),
@@ -73,9 +74,9 @@ export function registerWriteTools(host: ToolHost): void {
     {
       title: 'Change notes',
       description:
-        'Change one note, or apply the same change to several (up to 50; more than 10 asks the user first). Text: "append"/"prepend" add a line; "edit" swaps an exact snippet like find-and-replace (fails if the snippet is missing, or appears more than once unless all: true); "replace" rewrites everything and needs keep_get first. Also title, color, pinned, archived, trashed (true moves to the trash, false restores) and labels {add, remove, set}. kind converts: "list" turns each line into a checklist item ("- [x] milk" lines start checked), "note" joins the items as lines (checked state is lost). On shared notes color, pin, archive and labels are personal: collaborators do not see them, while a new title or text reaches them, so that asks the user first. For checklist items use keep_add_items or keep_update_items. keep_undo reverts.',
+        `Change one note, or apply the same change to several (up to ${limits.maxBatch}; more than ${limits.confirm.notes} asks the user first). Text: "append"/"prepend" add a line; "edit" swaps an exact snippet like find-and-replace (fails if the snippet is missing, or appears more than once unless all: true); "replace" rewrites everything and needs keep_get first. Also title, color, pinned, archived, trashed (true moves to the trash, by id or exact title; false restores) and labels {add, remove, set}. kind converts: "list" turns each line into a checklist item ("- [x] milk" lines start checked), "note" joins the items as lines (checked state is lost). On shared notes color, pin, archive and labels are personal: collaborators do not see them, while a new title or text reaches them, so that asks the user first. For checklist items use keep_add_items or keep_update_items. keep_undo reverts.`,
       input: z.object({
-        notes: z.array(noteRef).min(1).max(50),
+        notes: z.array(noteRef).min(1).max(limits.maxBatch),
         kind: z.enum(['note', 'list']).optional().describe('Convert between text note and checklist'),
         title: z.string().optional(),
         text: textChange.optional(),
@@ -118,7 +119,7 @@ export function registerWriteTools(host: ToolHost): void {
     {
       title: 'Add checklist items',
       description:
-        'Add items to a checklist. By default an item already open in the list is skipped and a matching checked one is unchecked again (dedupe: false always adds). position: "bottom" (default), "top", {"after": item} (lands after that item and its nested items) or {"before": item}. indent: true nests under the item above, one level deep. Asks the user first when other people can read the list.',
+        'Add items to a checklist. By default an item already open in the list is skipped and a matching checked one is unchecked again (dedupe: false always adds). position: "bottom" (default), "top", {"after": item} (after that item and its nested items; next to a nested item, nested there too) or {"before": item}. indent: true nests under the item above, one level deep; to nest under an item already in the list, name it first: ["Dairy", {"text": "milk", "indent": true}]. Asks the user first when other people can read the list.',
       input: z.object({
         note: noteRef,
         items: z.array(itemInput).min(1).max(200),
@@ -142,12 +143,12 @@ export function registerWriteTools(host: ToolHost): void {
     {
       title: 'Change checklist items',
       description:
-        'Check, uncheck, rename, indent, unindent or move items of a checklist, referenced by id or exact text. to_list moves an item and its nested items to another checklist (move then places it there). Keep rules: checking an item checks its nested items too; unchecking a nested item unchecks its parent; nesting is one level and the first item cannot be indented. check_all / uncheck_all act on every item. Asks the user first for more than 25 checks at once, and for new text or moved items that other people would read.',
+        'Check, uncheck, rename, indent, unindent or move items of a checklist, referenced by id or text. Changes apply in order, each on the result of the one before. An item moved next to a nested one nests there; moved anywhere else it is a top-level item. to_list moves an item and its nested items to another checklist (move then places it there). Keep rules: checking an item checks its nested items too; unchecking a nested item unchecks its parent; nesting is one level and the first item cannot be indented. check_all / uncheck_all act on every item. Asks the user first for more than 25 checks at once, and for new text or moved items that other people would read.',
       input: z.object({
         note: noteRef,
         changes: z
           .array(
-            z.object({
+            z.strictObject({
               item: z.string().min(1).describe('Item id or text'),
               text: z.string().optional().describe('New text'),
               checked: z.boolean().optional(),
@@ -184,7 +185,7 @@ export function registerWriteTools(host: ToolHost): void {
     {
       title: 'Remove checklist items',
       description:
-        'Delete items from a checklist, by id or exact text, or every checked item with checked: true. Items nested under a removed item move up one level. More than 10 items asks the user first. keep_undo puts them back.',
+        `Delete items from a checklist, by id or exact text, or every checked item with checked: true. Items nested under a removed item move up one level. More than ${limits.confirm.itemsRemoved} items asks the user first. keep_undo puts them back.`,
       input: z.object({
         note: noteRef,
         items: z.array(z.string().min(1)).max(200).optional().describe('Item ids or texts'),

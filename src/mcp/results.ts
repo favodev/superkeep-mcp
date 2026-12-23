@@ -6,7 +6,7 @@ import { scrubSecrets } from '../auth/secrets.ts';
 import { KeepHttpError } from '../protocol/http.ts';
 import { UserError } from '../services/errors.ts';
 
-/** Hard cap: never more than ~25,000 tokens in one result. */
+/** What the reading tools share out between the notes they return: about 25,000 tokens in one result. */
 export const MAX_RESULT_CHARS = 90_000;
 
 export function ok(structured: Record<string, unknown>, text?: string): CallToolResult {
@@ -24,6 +24,9 @@ export const NOT_SIGNED_IN =
 export const LOGIN_HINT = 'Ask the user to run `npx superkeep-mcp login` in a terminal (it opens Google sign-in in their browser), then try again.';
 
 export const SIGN_IN_AGAIN = "Call keep_login, without an email, to sign in again as the same account: it opens Google's sign-in page on the user's computer. Then try again.";
+
+/** What went wrong, for a result that is not itself an error. */
+export const errorText = (err: unknown): string => (errorResult(err).content[0] as { text: string }).text;
 
 /** Turns any thrown error into an actionable tool error. Never leaks secrets or stack traces. */
 export function errorResult(err: unknown): CallToolResult {

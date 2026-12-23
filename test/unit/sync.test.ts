@@ -120,6 +120,31 @@ describe('SyncEngine', () => {
     expect([...engine.state.nodes.keys()]).toEqual(['a']);
   });
 
+  it('reports what a sync that failed half way had merged with the next one', async () => {
+    const api = scripted([
+      { toVersion: 'v1', nodes: [node('a'), node('b')] },
+      { toVersion: 'v2', truncated: true, nodes: [node('a', { title: 'new' }), { id: 'b', timestamps: { deleted: '2026-12-01T00:00:00.000Z' } }] },
+      new Error('network down'),
+      { toVersion: 'v3', nodes: [node('c')] },
+      { toVersion: 'v3', nodes: [] },
+    ]);
+    const engine = new SyncEngine(api);
+    await engine.sync();
+    await expect(engine.sync()).rejects.toThrow('network down');
+    const d = await engine.sync();
+    expect([[...d.changed].sort(), [...d.removed]]).toEqual([['a', 'c'], ['b']]);
+    expect((await engine.sync()).changed.size).toBe(0); // once
+  });
+
+  it('reports a full resync a write set off with the next sync', async () => {
+    const api = scripted([{ toVersion: 'v1', nodes: [node('a'), node('gone')] }, { forceFullResync: true }, { toVersion: 'v9', nodes: [node('a')] }, { toVersion: 'v9', nodes: [] }]);
+    const engine = new SyncEngine(api);
+    await engine.sync();
+    await expect(engine.exclusive(() => engine.writeUnlocked([node('a')]))).rejects.toThrow('full resync');
+    const d = await engine.sync();
+    expect([d.full, d.removed.has('gone')]).toEqual([true, true]);
+  });
+
   it('writes at the current cursor, merges the response and reports failures', async () => {
     const api = scripted([
       { toVersion: 'v1', nodes: [node('a')] },

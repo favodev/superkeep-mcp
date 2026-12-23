@@ -8,7 +8,8 @@ export type TextChange =
   | { mode: 'prepend'; value: string }
   | { mode: 'edit'; find: string; replace: string; all?: boolean | undefined };
 
-export function applyTextChange(current: string, change: TextChange): string {
+/** The text after the change. `untrusted`: someone else may have written the current one, and an error that shows it says so. */
+export function applyTextChange(current: string, change: TextChange, untrusted = false): string {
   switch (change.mode) {
     case 'replace':
       return change.value;
@@ -23,7 +24,8 @@ export function applyTextChange(current: string, change: TextChange): string {
       const count = current.split(change.find).length - 1;
       if (count === 0)
         throw new UserError('not_found', 'The text to find is not in the note. It may have changed: read the note again and copy the exact text.', {
-          currentText: current,
+          currentText: current.slice(0, 12_000),
+          ...(untrusted ? { untrusted: true } : {}),
         });
       if (count > 1 && !change.all)
         throw new UserError('ambiguous', `The text to find appears ${count} times. Include more surrounding text, or set all: true to replace every occurrence.`, {
@@ -33,3 +35,5 @@ export function applyTextChange(current: string, change: TextChange): string {
     }
   }
 }
+
+export const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);

@@ -9,7 +9,7 @@ import type { Policy, Toolset } from '../../safety/policy.ts';
 import type { KeepService, MutationResult } from '../../services/keep.ts';
 import { cancelledResult, confirmable, type Era } from '../confirm.ts';
 import type { CursorStore } from '../cursors.ts';
-import { concise, detailed } from '../render.ts';
+import { concise, detailed, isWhole } from '../render.ts';
 import { SIGN_IN_AGAIN, errorResult, ok } from '../results.ts';
 
 export interface ToolHost {
@@ -44,7 +44,9 @@ export function defineTool<I extends z.ZodObject, O extends z.ZodObject>(
     {
       title: config.title,
       description: config.description,
-      inputSchema: config.input,
+      // An argument that does not exist is an error, not something to drop in
+      // silence: "content" instead of "text" must not make an empty note.
+      inputSchema: config.input.strict(),
       outputSchema: config.output,
       annotations: { title: config.title, openWorldHint: false, ...config.annotations },
     },
@@ -66,21 +68,44 @@ export const colorEnum = z.enum(COLORS.map((c) => c.toLowerCase()) as [string, .
 export const responseFormat = z.enum(['concise', 'detailed']);
 export const confirmToken = z.string().optional().describe('Only when a previous call returned confirmation_required and the user agreed');
 
-export const itemInput = z.union([
-  z.string().min(1),
-  z.object({
-    text: z.string().min(1),
-    checked: z.boolean().optional(),
-    indent: z.boolean().optional().describe('Nest under the item above (one level, as in Keep)'),
-  }),
-], { error: 'each item is a string or {"text": string, "checked"?: boolean, "indent"?: boolean}' });
+/** Items copied from keep_get come with their id, and with indent as 0 or 1. The new ones get ids of their own. */
+function copiedItem(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { id: _id, indent, ...rest } = value as Record<string, unknown>;
+  return { ...rest, ...(indent === undefined ? {} : { indent: indent === 1 ? true : indent === 0 ? false : indent }) };
+}
+
+export const itemInput = z.preprocess(
+  copiedItem,
+  z.union([
+    z.string().min(1),
+    z.strictObject({
+      text: z.string().min(1),
+      checked: z.boolean().optional(),
+      indent: z.boolean().optional().describe('Nest under the item above (one level, as in Keep)'),
+    }),
+  ], { error: 'each item is a string or {"text": string, "checked"?: boolean, "indent"?: boolean}' }),
+);
 export const toItem = (i: z.infer<typeof itemInput>) => (typeof i === 'string' ? { text: i } : i);
 
+/** Models often send a value that is not always a string as JSON inside a string: "\"bottom\"", "{\"after\": …}". */
+function unquoted(value: unknown): unknown {
+  if (typeof value !== 'string' || !/^\s*["{]/.test(value)) return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 export const position = z
-  .union([z.enum(['top', 'bottom']), z.object({ after: z.string().min(1) }), z.object({ before: z.string().min(1) })], {
-    error: 'use "top", "bottom", {"after": item} or {"before": item} as a plain JSON value, not a quoted string',
-  })
-  .describe('"top", "bottom", {"after": item} or {"before": item}; items by id or text');
+  .preprocess(
+    unquoted,
+    z.union([z.enum(['top', 'bottom']), z.strictObject({ after: z.string().min(1) }), z.strictObject({ before: z.string().min(1) })], {
+      error: 'use top, bottom, {"after": item} or {"before": item}',
+    }),
+  )
+  .describe('top, bottom, {"after": item} or {"before": item}; items by id or text');
 
 export const noteOut = z.looseObject({ id: z.string(), title: z.string(), kind: z.enum(['note', 'list']) });
 
@@ -99,7 +124,10 @@ export const mutationOut = z.object({
 
 /** A finished change: small batches come back in full so the model sees the new state. */
 export function mutationResult(svc: KeepService, r: MutationResult): CallToolResult {
-  const notes = r.notes.length <= 3 ? r.notes.map((v) => detailed(v, svc, { textCap: 4000 })) : r.notes.map((v) => concise(v, svc));
+  const written = new Set(r.written);
+  const full = r.notes.length <= 3 ? r.notes.map((v) => detailed(v, svc, { textCap: 4000, itemsCap: 10_000, written })) : undefined;
+  if (full) svc.markSeen(r.notes.filter((_, k) => isWhole(full[k]!)));
+  const notes = full ?? r.notes.map((v) => concise(v, svc));
   const structured = {
     status: 'done' as const,
     summary: r.summary,

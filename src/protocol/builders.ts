@@ -83,6 +83,8 @@ export function patch(serverNode: RawNode, changes: Partial<RawNode>, opts: { us
   const copy = structuredClone(serverNode);
   // Share requests are one-time orders: one Keep echoed back must never be sent again.
   delete copy.shareRequests;
+  // Keep adds the server id of the parent to nested items: the old one must not go along with a new parent.
+  if ('superListItemId' in changes) delete copy.superListItemServerId;
   const timestamps = { ...serverNode.timestamps, ...(changes.timestamps ?? {}) };
   Object.assign(copy, structuredClone(changes));
   const now = keepTime();
@@ -92,4 +94,5 @@ export function patch(serverNode: RawNode, changes: Partial<RawNode>, opts: { us
   return copy;
 }
 
+/** Deletes a node for good: a list item, an attachment, or a whole note. */
 export const deleteForeverPatch = (n: RawNode) => patch(n, { timestamps: { ...n.timestamps, deleted: keepTime() } });

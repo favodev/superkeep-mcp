@@ -23,12 +23,23 @@ export interface JournalEntry {
   noteIds: string[];
   /** Server copies before the change (top-level nodes and items). Created nodes are listed in `created`. */
   before: RawNode[];
+  /**
+   * The same nodes, and the created ones, as Keep held them right after the
+   * change: only the fields undo can put back. Undo reverts what differs
+   * between the two, and sees what was changed since. Missing in entries
+   * written before 0.3.0.
+   */
+  after?: RawNode[] | undefined;
   created: string[];
   labelsBefore?: RawLabel[] | undefined;
   /** The labels as the change wrote them, so undo reverts only what this change did to them. */
   labelsAfter?: RawLabel[] | undefined;
   /** keep_share: who it added and removed, so undo changes back only those people. */
   shared?: { added: string[]; removed: string[] } | undefined;
+  /** keep_update_items: items it moved to another list, by the id they had → the id they have there. */
+  moved?: Record<string, string> | undefined;
+  /** On an undo entry: items it brought back, by the id they had → the new one. Older entries know them by the first. */
+  recreated?: Record<string, string> | undefined;
   /** Set when read: the id of the undo entry that reverted this one. */
   undone?: string | undefined;
   /** On an undo entry: the entry it reverted. */
@@ -37,6 +48,10 @@ export interface JournalEntry {
 
 /** A lock older than this was left by a process that died: no holder keeps it more than a moment. */
 const STALE_LOCK_MS = 5_000;
+/** Longest wait for the lock. Every holder is done in milliseconds, so this only ends a wait that would never end. */
+const LOCK_WAIT_MS = 15_000;
+/** Windows answers these for a lock file another process is deleting right now. */
+const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -79,6 +94,7 @@ export class Journal {
    */
   async #locked<T>(fn: () => Promise<T>): Promise<T> {
     await mkdir(dirname(this.file), { recursive: true });
+    const started = Date.now();
     for (;;) {
       try {
         const handle = await open(this.#lock, 'wx', 0o600);
@@ -89,8 +105,12 @@ export class Journal {
         }
         break;
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-        if (await this.#staleLock()) await rm(this.#lock, { force: true });
+        const code = (err as NodeJS.ErrnoException).code ?? '';
+        const waited = Date.now() - started;
+        // A folder that cannot be written answers EPERM too: a short wait tells them apart.
+        if (code !== 'EEXIST' && !(BUSY.has(code) && waited < 1_000)) throw err;
+        if (waited > LOCK_WAIT_MS) throw err;
+        if (code === 'EEXIST' && (await this.#staleLock())) await rm(this.#lock, { force: true }).catch(() => {});
         else await sleep(20);
       }
     }
@@ -141,16 +161,19 @@ export class Journal {
         // wrong key or a torn line: skip
       }
     }
-    // An undo names what it reverted. Journals written before 0.2.2 also
-    // stored `undone` on the reverted entry; both are honored.
+    // An undo names what it reverted. Journals written before 0.2.2 stored
+    // `undone` on the reverted entry instead; both are honored.
     const byId = new Map(kept.map((e) => [e.id, e]));
     for (const e of kept) {
-      const target = e.undoOf ? byId.get(e.undoOf) : undefined;
-      if (target && !target.undone) target.undone = e.id;
-    }
-    for (const e of kept) {
       const undo = e.undone ? byId.get(e.undone) : undefined;
-      if (undo && !undo.undoOf) undo.undoOf = e.id;
+      if (!undo) continue;
+      undo.undoOf ??= e.id;
+      delete e.undone;
+    }
+    // Newest first: an undo that was undone itself leaves its entry standing, to be undone again.
+    for (const e of [...kept].reverse()) {
+      const target = e.undoOf && !e.undone ? byId.get(e.undoOf) : undefined;
+      if (target) target.undone ??= e.id;
     }
     return { kept, expired };
   }

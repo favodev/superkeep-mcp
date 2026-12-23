@@ -28,6 +28,7 @@ body:
         - Claude Desktop (.mcpb)
         - Claude Desktop (config file)
         - Claude Code
+        - Codex
         - Cursor
         - VS Code
         - Other
@@ -38,7 +39,7 @@ body:
     attributes:
       label: Versions
       description: SuperKeep (`npx superkeep-mcp --version`), Node.js and operating system.
-      placeholder: superkeep-mcp 0.1.0, Node 24.1, Windows 11
+      placeholder: superkeep-mcp 0.3.0, Node 24.1, Windows 11
     validations:
       required: true
   - type: textarea

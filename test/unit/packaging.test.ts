@@ -33,6 +33,11 @@ describe('packaging', () => {
     for (const name of registry) expect(config, name).toContain(`env.${name}`);
   });
 
+  it('explains in the README every setting the .mcpb offers', () => {
+    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+    for (const name of Object.keys(manifest.server.mcp_config.env)) expect(readme).toContain(name);
+  });
+
   it('has an up-to-date tool reference in docs/tools.md (npm run docs)', async () => {
     const { renderToolDocs, TOOL_DOCS } = await import('../../scripts/tool-docs.ts');
     expect(readFileSync(TOOL_DOCS, 'utf8')).toBe(await renderToolDocs());

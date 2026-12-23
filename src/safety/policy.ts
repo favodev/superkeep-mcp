@@ -48,8 +48,8 @@ export const defaultPolicy = (): PolicyOptions => ({
 
 const hasLabel = (view: NoteView, names: string[]) => {
   if (!names.length) return false;
-  const wanted = new Set(names.map(fold));
-  return view.labels.some((l) => wanted.has(fold(l)));
+  const wanted = new Set(names.map((n) => fold(n.trim())));
+  return view.labels.some((l) => wanted.has(fold(l.trim())));
 };
 
 export class Policy {
@@ -64,6 +64,11 @@ export class Policy {
   isHidden(view: NoteView): boolean {
     if (hasLabel(view, this.opts.hideLabels)) return true;
     return this.opts.foreignNotes === 'hide' && !view.ownedByMe;
+  }
+
+  /** Some notes are kept from the model, by a label or by who owns them. */
+  get hidesNotes(): boolean {
+    return this.opts.hideLabels.length > 0 || this.opts.foreignNotes === 'hide';
   }
 
   /**
@@ -106,6 +111,12 @@ export class Policy {
     if (this.opts.scopeLabel && !hasLabel(view, [this.opts.scopeLabel]) && !createdByServer(view.id))
       return `SuperKeep may only change notes labelled "${this.opts.scopeLabel}" or created by it.`;
     return undefined;
+  }
+
+  /** The name of a label that hides its notes: not listed to the model either. */
+  isHidingLabel(name: string): boolean {
+    const n = fold(name.trim());
+    return this.opts.hideLabels.some((l) => fold(l.trim()) === n);
   }
 
   /** Label names that must never be removed or renamed by the model (they enforce the policy). */

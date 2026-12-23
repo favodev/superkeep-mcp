@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { UserError } from '../../services/errors.ts';
 import type { MutationResult } from '../../services/keep.ts';
-import { ok } from '../results.ts';
+import { errorText, ok } from '../results.ts';
 import { confirmToken, defineTool, mutationOut, mutationResult, noteRef, runChange, type ToolHost } from './common.ts';
 
 export function registerManageTools(host: ToolHost): void {
@@ -19,7 +19,7 @@ export function registerManageTools(host: ToolHost): void {
         'Create labels and rename them (Keep allows 50 labels of up to 50 characters). Returns every label with its number of notes, so calling it with no arguments just lists them. To put labels on notes use keep_update; to delete or merge labels use keep_delete_label.',
       input: z.object({
         create: z.array(z.string().min(1)).max(50).optional(),
-        rename: z.array(z.object({ from: z.string().min(1), to: z.string().min(1) })).max(50).optional(),
+        rename: z.array(z.strictObject({ from: z.string().min(1), to: z.string().min(1) })).max(50).optional(),
       }),
       output: z.object({ status: z.string(), summary: z.string(), journal_id: z.string().optional(), labels: z.array(z.object({ name: z.string(), notes: z.number() })) }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
@@ -57,7 +57,7 @@ export function registerManageTools(host: ToolHost): void {
     'history',
     {
       title: 'Change history',
-      description: 'Changes made through SuperKeep in the last 30 days, newest first, with the ids keep_undo takes. Changes made in the Keep apps are not listed.',
+      description: `Changes made through SuperKeep in the last ${host.policy.opts.journalDays} days, newest first, with the ids keep_undo takes. Changes made in the Keep apps are not listed.`,
       input: z.object({ limit: z.number().int().min(1).max(100).optional().describe('Default 20') }),
       output: z.object({
         entries: z.array(z.object({ id: z.string(), at: z.string(), tool: z.string(), summary: z.string(), notes: z.array(z.string()), undone: z.boolean(), undoOf: z.string().optional() })),
@@ -65,6 +65,7 @@ export function registerManageTools(host: ToolHost): void {
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
     async (args) => {
+      await svc.refresh(); // which notes are hidden may have changed
       const entries = await svc.history(args.limit ?? 20);
       return ok({ entries: entries.map(({ undoOf, ...e }) => ({ ...e, ...(undoOf ? { undoOf } : {}) })) });
     },
@@ -77,7 +78,7 @@ export function registerManageTools(host: ToolHost): void {
     {
       title: 'Undo changes',
       description:
-        'Revert changes from keep_history: the latest one not yet undone by default, a given id, or the last `count`. Puts back the previous fields on the current note (edits made since in other fields survive), re-creates removed items, reverts what the change did to labels, and moves notes the change created to the trash. Notes deleted forever cannot come back. Like any other change, it asks first before putting content back into a note other people can read now, or inviting someone again.',
+        'Revert changes from keep_history: the latest one not yet undone by default, a given id, or the last `count`. Puts back only what the change touched (anything else edited since stays), re-creates removed items, reverts what the change did to labels, and moves notes the change created to the trash. Notes deleted forever cannot come back. Asks the user first when the text was edited again since, when it puts content back into a note other people can read now, when it would invite someone again, and past the same limits as any other change.',
       input: z.object({
         id: z.string().optional(),
         count: z.number().int().min(1).max(10).optional().describe('Undo the last N changes (default 1)'),
@@ -92,16 +93,18 @@ export function registerManageTools(host: ToolHost): void {
       if ((args.count ?? 1) === 1) return runChange(host, ctx, 'keep_undo', args, (confirmed) => svc.undo(args.id, { confirmed }));
       // Several: the entries are fixed first, so each is undone once. One that
       // needs the user's yes stops the run; it is undone on its own, by id.
-      const targets = await svc.undoTargets(args.count!);
-      if (!targets.length) throw new UserError('not_found', 'There is nothing to undo.');
+      const { ids: targets, forever } = await svc.undoTargets(args.count!);
+      if (!targets.length) throw new UserError('not_found', forever ? 'There is nothing to undo: notes deleted forever cannot come back.' : 'There is nothing to undo.');
       const results: MutationResult[] = [];
       const stopped: string[] = [];
       for (const [k, target] of targets.entries()) {
         try {
-          results.push(await svc.undo(target, { confirmed: false }));
+          results.push(await svc.undo(target, { confirmed: false, inOrder: true }));
         } catch (err) {
-          if (!(err instanceof UserError) || err.code !== 'confirm_required') throw err;
-          stopped.push(`Stopped before change ${target}: ${err.message} Undo it on its own with keep_undo id "${target}", which asks the user.`);
+          const ask = err instanceof UserError && err.code === 'confirm_required';
+          // With some undone already, an error alone would read as if nothing had been.
+          if (!ask && !results.length) throw err;
+          stopped.push(ask ? `Stopped before change ${target}: ${err.message} Undo it on its own with keep_undo id "${target}", which asks the user.` : `Stopped at change ${target}: ${errorText(err)}`);
           if (k + 1 < targets.length) stopped.push(`Not undone yet: ${targets.slice(k + 1).join(', ')}.`);
           break;
         }
@@ -111,7 +114,12 @@ export function registerManageTools(host: ToolHost): void {
         journalId: results[results.length - 1]!.journalId,
         summary: results.map((r) => r.summary).join('; '),
         notes: [...new Map(results.flatMap((r) => r.notes).map((n) => [n.id, n])).values()],
-        warnings: [...results.flatMap((r) => r.warnings), ...stopped],
+        warnings: [
+          ...results.flatMap((r) => r.warnings),
+          ...(forever ? [`${forever} change${forever === 1 ? '' : 's'} among them deleted notes forever, which cannot be undone.`] : []),
+          ...stopped,
+        ],
+        written: results.flatMap((r) => r.written ?? []),
       };
       return mutationResult(svc, merged);
     },
@@ -124,7 +132,7 @@ export function registerManageTools(host: ToolHost): void {
     {
       title: 'Delete notes forever',
       description: 'Delete notes for good, skipping the trash. This cannot be undone, not even with keep_undo, and always asks the user first. To delete normally, use keep_update with trashed: true.',
-      input: z.object({ notes: z.array(noteRef).min(1).max(50), confirm_token: confirmToken }),
+      input: z.object({ notes: z.array(noteRef).min(1).max(host.policy.opts.maxBatch), confirm_token: confirmToken }),
       output: mutationOut,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },

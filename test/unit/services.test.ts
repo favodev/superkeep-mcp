@@ -250,6 +250,11 @@ describe('KeepService policy', () => {
     expect(svc.visible().map((v) => v.title)).toEqual(['Público']);
     expect(svc.search({ query: 'secreto' })).toEqual([]);
     expect(await code(Promise.resolve().then(() => svc.resolve('Secreto')))).toBe('not_found');
+    // The label itself is not listed either: with none of its notes counted it would look unused.
+    expect(svc.labels()).toEqual([]);
+    expect(svc.overview().labels).toEqual([]);
+    const wrong = await svc.create({ kind: 'note', title: 'x', labels: ['Casa'] }).catch((e) => e);
+    expect(wrong.data).toEqual({ existingLabels: [] });
   });
 
   it('refuses to change protected notes and runs read-only', async () => {
